@@ -6,14 +6,15 @@ const EXTERIOR_DENSITY = 0.0049;
 const INTERIOR_DENSITY = 0.023;
 const SURFACE_CANOPY_Y = 42.15;
 const TAU = Math.PI * 2;
-const FISH_FILES = [
-  "fish_blue.png",
-  "fish_grey_long_a.png",
-  "fish_green.png",
-  "fish_orange.png",
-  "fish_pink.png",
-  "fish_grey_long_b.png",
-];
+const FAUNA_CLUSTER_COUNT = 36;
+const FAUNA_PALETTE = Object.freeze([
+  [0.08, 0.55, 0.72],
+  [0.16, 0.69, 0.55],
+  [0.75, 0.38, 0.18],
+  [0.52, 0.31, 0.70],
+  [0.16, 0.38, 0.54],
+  [0.70, 0.67, 0.38],
+]);
 
 function randomFactory(seed) {
   let state = seed >>> 0;
@@ -327,7 +328,7 @@ function makePointField({ count, seed, radius, height, attributes = {} }) {
   return geometry;
 }
 
-function makeBubbleField(texture, uniforms, count = 230) {
+function makeProceduralBubbleField(uniforms, count = 690) {
   const geometry = makePointField({
     count,
     seed: 0xbabb1e5,
@@ -339,7 +340,6 @@ function makeBubbleField(texture, uniforms, count = 230) {
     name: "OCEAN_VFX__BUBBLE_MATERIAL",
     uniforms: {
       uTime: uniforms.time,
-      uMap: { value: texture },
       uViewportScale: uniforms.viewportScale,
       uFogColor: { value: EXTERIOR_FOG.clone() },
       uFogDensity: { value: EXTERIOR_DENSITY },
@@ -365,18 +365,18 @@ function makeBubbleField(texture, uniforms, count = 230) {
       }
     `,
     fragmentShader: `
-      uniform sampler2D uMap;
       uniform vec3 uFogColor;
       uniform float uFogDensity;
       varying float vFade;
       varying float vDepth;
       void main() {
-        vec4 texel = texture2D(uMap, gl_PointCoord);
-        if (texel.a < 0.025) discard;
+        float radius = length(gl_PointCoord - 0.5);
+        if (radius > 0.5) discard;
+        float ring = smoothstep(0.49, 0.34, radius) - smoothstep(0.34, 0.21, radius);
+        float highlight = smoothstep(0.17, 0.02, distance(gl_PointCoord, vec2(0.35, 0.34)));
         float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
-        float rim = smoothstep(0.16, 0.72, texel.r);
-        vec3 color = mix(uFogColor, vec3(0.64, 0.94, 1.0), rim);
-        float alpha = texel.a * vFade * (1.0 - fog * 0.76) * 0.43;
+        vec3 color = mix(uFogColor, vec3(0.64, 0.94, 1.0), ring + highlight);
+        float alpha = (ring * 0.34 + highlight * 0.30) * vFade * (1.0 - fog * 0.76);
         gl_FragColor = vec4(color, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -395,7 +395,7 @@ function makeBubbleField(texture, uniforms, count = 230) {
   return points;
 }
 
-function makeMarineSnow(uniforms, count = 960) {
+function makeMarineMicrofauna(uniforms, count = 2880) {
   const geometry = makePointField({
     count,
     seed: 0x5ea5a17,
@@ -409,7 +409,7 @@ function makeMarineSnow(uniforms, count = 960) {
     },
   });
   const material = new THREE.ShaderMaterial({
-    name: "OCEAN_VFX__MARINE_SNOW_MATERIAL",
+    name: "OCEAN_VFX__MICROFAUNA_MATERIAL",
     uniforms: { uTime: uniforms.time, uViewportScale: uniforms.viewportScale },
     vertexShader: `
       uniform float uTime;
@@ -461,127 +461,210 @@ function makeMarineSnow(uniforms, count = 960) {
     toneMapped: true,
   });
   const points = new THREE.Points(geometry, material);
-  points.name = "OCEAN_VFX__MARINE_SNOW";
+  points.name = "OCEAN_VFX__MICROFAUNA_FIELD";
   points.frustumCulled = false;
   points.renderOrder = 3;
   points.userData.runtimeInternal = true;
   return points;
 }
 
-function makeFishSchool(texture, index, uniforms) {
-  const random = randomFactory(0xf150000 + index * 7919);
-  const distanceBand = index / Math.max(1, FISH_FILES.length - 1);
-  const count = 9 + Math.floor(random() * 6) + Math.floor(distanceBand * 8);
-  const positions = new Float32Array(count * 3);
+function makeFishBodyGeometry() {
+  const positions = [
+    1.10, 0, 0,
+    0.34, 0.34, 0, 0.34, 0, 0.22, 0.34, -0.34, 0, 0.34, 0, -0.22,
+    -0.45, 0.23, 0, -0.45, 0, 0.15, -0.45, -0.23, 0, -0.45, 0, -0.15,
+    -0.72, 0, 0,
+    -1.06, 0.43, 0, -1.06, -0.43, 0, -1.02, 0, 0.30, -1.02, 0, -0.30,
+    -0.08, 0.59, 0, -0.05, -0.39, 0, -0.03, -0.03, 0.49, -0.03, -0.03, -0.49,
+  ];
+  const indices = [
+    0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1,
+    1, 5, 2, 2, 5, 6, 2, 6, 3, 3, 6, 7, 3, 7, 4, 4, 7, 8, 4, 8, 1, 1, 8, 5,
+    5, 9, 6, 6, 9, 7, 7, 9, 8, 8, 9, 5,
+    9, 10, 11, 9, 12, 13,
+    1, 5, 14, 3, 15, 7, 2, 16, 6, 4, 8, 17,
+  ];
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function makeFaunaClusters(random) {
+  const depthProfiles = [
+    { y: -5, spread: 4.5 },
+    { y: 8, spread: 6.5 },
+    { y: 23, spread: 5.2 },
+  ];
+  const habitatHubs = [
+    [0, 54],
+    [-132, -104], [-58, -92], [18, -118], [96, -86], [148, -126],
+    [-151, -8], [-76, 14], [2, -8], [73, 19], [146, 34],
+    [-124, 104], [-42, 88], [28, 122], [102, 94], [157, 142],
+  ];
+  return Array.from({ length: FAUNA_CLUSTER_COUNT }, (_, index) => {
+    // Every major habitat receives schools, while jitter, density and unequal
+    // school volume keep the map from reading as an even placement grid.
+    const hub = habitatHubs[index % habitatHubs.length];
+    const depthIndex = index % 7 === 0 ? 2 : index % 3 === 0 ? 1 : 0;
+    const depth = depthProfiles[depthIndex];
+    return {
+      x: hub[0] + (random() - 0.5) * 34,
+      y: depth.y + (random() - 0.5) * depth.spread,
+      z: hub[1] + (random() - 0.5) * 30,
+      radius: 5 + random() * 13,
+      routeDepth: 3 + random() * 10,
+      speed: 0.045 + random() * 0.052,
+      direction: index % 2 === 0 ? 1 : -1,
+      verticalSway: 0.5 + random() * 2.4,
+      density: 0.55 + Math.pow(random(), 0.55) * 1.45,
+    };
+  });
+}
+
+function makeBatchedFishFauna(uniforms, count = 600) {
+  const random = randomFactory(0xfa0a2026);
+  const base = makeFishBodyGeometry();
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.index = base.index;
+  geometry.setAttribute("position", base.getAttribute("position"));
+  geometry.setAttribute("normal", base.getAttribute("normal"));
+  const clusters = makeFaunaClusters(random);
+  const origins = new Float32Array(count * 3);
+  const offsets = new Float32Array(count * 3);
+  const routes = new Float32Array(count * 4);
+  const profiles = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
   const scales = new Float32Array(count);
   const phases = new Float32Array(count);
-  for (let i = 0; i < count; i += 1) {
-    // A soft, irregular ellipsoid reads as a living school from every view.
-    // The old symmetric V formation collapsed into long intersecting lines in
-    // perspective, which made the point sprites look like large black crosses.
-    const longitudinal = (random() + random() + random() - 1.5)
-      * (7.8 + distanceBand * 5.2);
-    const vertical = (random() + random() - 1)
-      * (2.4 + distanceBand * 1.8);
-    const lateral = (random() + random() - 1)
-      * (4.2 + distanceBand * 3.2);
-    positions[i * 3] = longitudinal;
-    positions[i * 3 + 1] = vertical + Math.sin(longitudinal * 0.73) * 0.22;
-    positions[i * 3 + 2] = lateral;
-    scales[i] = (0.62 + random() * 0.64) * (1.0 - distanceBand * 0.22);
-    phases[i] = random() * TAU;
+
+  for (let index = 0; index < count; index += 1) {
+    const cluster = clusters[index % clusters.length];
+    const palette = FAUNA_PALETTE[(index + Math.floor(random() * 3)) % FAUNA_PALETTE.length];
+    const profileKind = index % 9 < 4 ? 0 : index % 9 < 7 ? 1 : 2;
+    const longitudinal = (random() + random() + random() - 1.5) * (7.2 * cluster.density);
+    const vertical = (random() + random() - 1) * (2.1 * cluster.density);
+    const lateral = (random() + random() - 1) * (4.4 * cluster.density);
+    origins.set([cluster.x, cluster.y, cluster.z], index * 3);
+    offsets.set([longitudinal, vertical, lateral], index * 3);
+    routes.set([cluster.radius, cluster.routeDepth, cluster.speed, cluster.direction], index * 4);
+    profiles.set(
+      profileKind === 0 ? [1.00, 1.00, 1.00]
+        : profileKind === 1 ? [1.38, 0.67, 0.70]
+          : [0.78, 1.18, 1.06],
+      index * 3,
+    );
+    colors.set(palette.map((value) => value * (0.82 + random() * 0.28)), index * 3);
+    scales[index] = 0.34 + Math.pow(random(), 0.72) * 0.78;
+    phases[index] = random() * TAU;
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("aScale", new THREE.BufferAttribute(scales, 1));
-  geometry.setAttribute("aPhase", new THREE.BufferAttribute(phases, 1));
-  const direction = index % 2 === 0 ? 1 : -1;
+
+  geometry.setAttribute("aSchoolOrigin", new THREE.InstancedBufferAttribute(origins, 3));
+  geometry.setAttribute("aSchoolOffset", new THREE.InstancedBufferAttribute(offsets, 3));
+  geometry.setAttribute("aRoute", new THREE.InstancedBufferAttribute(routes, 4));
+  geometry.setAttribute("aProfile", new THREE.InstancedBufferAttribute(profiles, 3));
+  geometry.setAttribute("aTint", new THREE.InstancedBufferAttribute(colors, 3));
+  geometry.setAttribute("aScale", new THREE.InstancedBufferAttribute(scales, 1));
+  geometry.setAttribute("aPhase", new THREE.InstancedBufferAttribute(phases, 1));
+  geometry.instanceCount = count;
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 4, 0), 285);
+  base.dispose();
+
   const material = new THREE.ShaderMaterial({
-    name: `OCEAN_VFX__FISH_SCHOOL_${index}_MATERIAL`,
+    name: "OCEAN_FAUNA__BATCHED_FISH_MATERIAL",
     uniforms: {
       uTime: uniforms.time,
-      uMap: { value: texture },
-      uViewportScale: uniforms.viewportScale,
-      uFlip: { value: direction < 0 ? 1 : 0 },
-      uOpacity: { value: 0.62 - Math.min(index, 5) * 0.047 },
       uFogColor: { value: EXTERIOR_FOG.clone() },
       uFogDensity: { value: EXTERIOR_DENSITY },
     },
     vertexShader: `
       uniform float uTime;
-      uniform float uViewportScale;
+      attribute vec3 aSchoolOrigin;
+      attribute vec3 aSchoolOffset;
+      attribute vec4 aRoute;
+      attribute vec3 aProfile;
+      attribute vec3 aTint;
       attribute float aScale;
       attribute float aPhase;
+      varying vec3 vTint;
+      varying vec3 vNormal;
       varying float vDepth;
       varying float vPulse;
       void main() {
-        vec3 p = position;
-        p.y += sin(uTime * 0.92 + aPhase + p.x * 0.17) * 0.17;
-        p.z += cos(uTime * 0.61 + aPhase) * 0.16;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float routePhase = aPhase * 0.17 + uTime * aRoute.z * aRoute.w;
+        vec2 tangent = normalize(vec2(
+          cos(routePhase) * aRoute.x * aRoute.w,
+          -sin(routePhase) * aRoute.y * aRoute.w
+        ));
+        float schoolTurn = routePhase * 0.31;
+        mat2 schoolRotation = mat2(cos(schoolTurn), -sin(schoolTurn), sin(schoolTurn), cos(schoolTurn));
+        vec2 schoolingOffset = schoolRotation * aSchoolOffset.xz;
+        vec3 p = position * aProfile * aScale;
+        float tailMask = 1.0 - smoothstep(-1.02, -0.30, p.x / max(0.24, aScale * aProfile.x));
+        p.z += sin(uTime * (2.7 + aRoute.z * 8.0) + aPhase * 3.1 + p.x * 5.0)
+          * tailMask * aScale * 0.16;
+        vec3 worldPosition = aSchoolOrigin + vec3(
+          sin(routePhase) * aRoute.x + schoolingOffset.x,
+          sin(routePhase * 1.37 + aPhase) * (0.52 + abs(aSchoolOffset.y) * 0.16) + aSchoolOffset.y,
+          cos(routePhase) * aRoute.y + schoolingOffset.y
+        );
+        worldPosition.x += tangent.x * p.x - tangent.y * p.z;
+        worldPosition.z += tangent.y * p.x + tangent.x * p.z;
+        worldPosition.y += p.y;
+        vec3 scaledNormal = normalize(normal / max(aProfile, vec3(0.05)));
+        vNormal = normalize(vec3(
+          tangent.x * scaledNormal.x - tangent.y * scaledNormal.z,
+          scaledNormal.y,
+          tangent.y * scaledNormal.x + tangent.x * scaledNormal.z
+        ));
+        vec4 mv = viewMatrix * vec4(worldPosition, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp(aScale * uViewportScale / max(1.0, -mv.z), 2.0, 72.0);
         vDepth = max(0.0, -mv.z);
-        vPulse = 0.88 + 0.12 * sin(uTime * 0.83 + aPhase);
+        vTint = aTint;
+        vPulse = 0.91 + 0.09 * sin(uTime * 1.1 + aPhase);
       }
     `,
     fragmentShader: `
-      uniform sampler2D uMap;
-      uniform float uFlip;
-      uniform float uOpacity;
       uniform vec3 uFogColor;
       uniform float uFogDensity;
+      varying vec3 vTint;
+      varying vec3 vNormal;
       varying float vDepth;
       varying float vPulse;
+      float faunaHash(vec2 value) {
+        return fract(sin(dot(value, vec2(12.9898, 78.233))) * 43758.5453);
+      }
       void main() {
-        vec2 fishUv = gl_PointCoord;
-        if (uFlip > 0.5) fishUv.x = 1.0 - fishUv.x;
-        vec4 texel = texture2D(uMap, fishUv);
-        if (texel.a < 0.08) discard;
+        float distanceVisibility = 1.0 - smoothstep(112.0, 164.0, vDepth);
+        if (faunaHash(floor(gl_FragCoord.xy)) > distanceVisibility) discard;
+        vec3 normal = normalize(vNormal);
+        float diffuse = 0.38 + max(0.0, dot(normal, normalize(vec3(-0.35, 0.82, 0.44)))) * 0.62;
+        float rim = pow(1.0 - abs(normal.z), 2.2) * 0.18;
         float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
-        float distanceVisibility = 1.0 - smoothstep(58.0, 112.0, vDepth);
-        float colorCoverage = smoothstep(
-          0.018,
-          0.105,
-          dot(texel.rgb, vec3(0.2126, 0.7152, 0.0722))
-        );
-        float redAbsorption = exp(-vDepth * 0.009);
-        vec3 spectralTint = vec3(0.62 + redAbsorption * 0.38, 0.94, 0.98);
-        vec3 foggedWater = max(uFogColor, vec3(0.032, 0.18, 0.22));
-        vec3 color = mix(texel.rgb * spectralTint * vPulse, foggedWater, fog * 0.36);
-        float alpha = texel.a * colorCoverage * uOpacity
-          * distanceVisibility * (1.0 - fog * 0.62);
-        if (alpha < 0.012) discard;
-        gl_FragColor = vec4(color, alpha);
+        float redAbsorption = exp(-vDepth * 0.008);
+        vec3 spectralTint = vec3(0.70 + redAbsorption * 0.30, 0.97, 1.0);
+        vec3 color = vTint * spectralTint * (diffuse + rim) * vPulse;
+        color = mix(color, max(uFogColor, vec3(0.032, 0.18, 0.22)), fog * 0.66);
+        gl_FragColor = vec4(color, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
-    transparent: true,
-    depthWrite: false,
+    depthWrite: true,
     depthTest: true,
+    side: THREE.DoubleSide,
     toneMapped: true,
   });
-  const points = new THREE.Points(geometry, material);
-  points.name = `OCEAN_VFX__FISH_SCHOOL_${index + 1}`;
-  points.frustumCulled = false;
-  points.renderOrder = 2;
-  points.userData.runtimeInternal = true;
-  const originAngle = index / Math.max(1, FISH_FILES.length) * TAU
-    + (random() - 0.5) * 0.48;
-  const originRadius = 24 + (index % 3) * 27 + random() * 19;
-  points.userData.oceanSchool = {
-    direction,
-    originX: Math.cos(originAngle) * originRadius,
-    originY: -1 + random() * 20,
-    originZ: Math.sin(originAngle) * originRadius,
-    routeRadius: 13 + random() * 18,
-    routeDepth: 5 + random() * 10,
-    routeSpeed: 0.026 + random() * 0.022,
-    routePhase: random() * TAU,
-    verticalSway: 0.8 + random() * 2.2,
-  };
-  return points;
+  const fauna = new THREE.Mesh(geometry, material);
+  fauna.name = "OCEAN_FAUNA__INSTANCED_FISH";
+  fauna.frustumCulled = true;
+  fauna.renderOrder = 1;
+  fauna.userData.runtimeInternal = true;
+  fauna.userData.capacity = count;
+  fauna.userData.drawCalls = 1;
+  fauna.userData.clusterCount = clusters.length;
+  return fauna;
 }
 
 function disposeTree(root) {
@@ -610,8 +693,7 @@ export class OceanEnvironment {
       time: { value: 0 },
       viewportScale: { value: Math.max(360, renderer.domElement.height * 0.48) },
     };
-    this.fishTextures = [];
-    this.schools = [];
+    this.fauna = null;
     this.causticPatches = [];
     this.hiddenAuthoredSurfaces = new Map();
     this.loaded = false;
@@ -625,16 +707,19 @@ export class OceanEnvironment {
     if (this.loaded || this.disposed) return;
     const anisotropy = Math.min(this.anisotropyCap, this.renderer.capabilities.getMaxAnisotropy());
     const shaftCount = Math.round(9 + this.quality * 13);
-    const bubbleCount = Math.round(60 + this.quality * 170);
-    const snowCount = Math.round(300 + this.quality * 660);
-    const fishFileCount = this.quality < 0.55 ? 2 : this.quality < 0.86 ? 4 : FISH_FILES.length;
+    // Counts are deliberately at least triple the former sprite populations.
+    // They remain cheap because every category is one GPU batch and fish move
+    // entirely in the vertex shader rather than through per-frame JS loops.
+    const bubbleCount = Math.round(180 + this.quality * 510);
+    const microfaunaCount = Math.round(900 + this.quality * 1980);
+    const faunaCount = Math.round(240 + this.quality * 360);
     const linear = (texture, colorSpace = THREE.SRGBColorSpace) => {
       texture.colorSpace = colorSpace;
       texture.minFilter = THREE.LinearMipmapLinearFilter;
       texture.magFilter = THREE.LinearFilter;
       texture.anisotropy = anisotropy;
     };
-    const [background, caustics, bubbles, ...fish] = await Promise.all([
+    const [background, caustics] = await Promise.all([
       loadTexture(this.loader, "./assets/runtime/ocean/ocean_skybox_4k.webp", (texture) => {
         linear(texture);
         texture.mapping = THREE.EquirectangularReflectionMapping;
@@ -644,31 +729,19 @@ export class OceanEnvironment {
         texture.wrapS = THREE.ClampToEdgeWrapping;
         texture.wrapT = THREE.ClampToEdgeWrapping;
       }),
-      loadTexture(this.loader, "./assets/runtime/ocean/bubble_particle.png", linear),
-      ...FISH_FILES.slice(0, fishFileCount).map((file) => loadTexture(
-        this.loader,
-        `./assets/runtime/ocean/${file}`,
-        linear,
-      )),
     ]);
     if (this.disposed) {
-      [background, caustics, bubbles, ...fish].filter(Boolean).forEach((texture) => texture.dispose());
+      [background, caustics].filter(Boolean).forEach((texture) => texture.dispose());
       return;
     }
     this.backgroundTexture = background;
     this.causticsTexture = caustics;
-    this.bubbleTexture = bubbles;
-    this.fishTextures = fish.filter(Boolean);
     this.surface = makeSurface(this.uniforms.time, this.causticsTexture);
     this.shafts = makeShafts(this.uniforms.time, shaftCount);
-    this.snow = makeMarineSnow(this.uniforms, snowCount);
-    this.root.add(this.surface, this.shafts, this.snow);
-    if (bubbles) {
-      this.bubbles = makeBubbleField(bubbles, this.uniforms, bubbleCount);
-      this.root.add(this.bubbles);
-    }
-    this.schools = this.fishTextures.map((texture, index) => makeFishSchool(texture, index, this.uniforms));
-    this.schools.forEach((school) => this.root.add(school));
+    this.microfauna = makeMarineMicrofauna(this.uniforms, microfaunaCount);
+    this.bubbles = makeProceduralBubbleField(this.uniforms, bubbleCount);
+    this.fauna = makeBatchedFishFauna(this.uniforms, faunaCount);
+    this.root.add(this.surface, this.shafts, this.microfauna, this.bubbles, this.fauna);
     this.loaded = true;
     this.builtQuality = this.quality;
     this.setQuality(this.quality);
@@ -684,15 +757,17 @@ export class OceanEnvironment {
       const count = points?.geometry?.getAttribute?.("position")?.count ?? 0;
       if (count) points.geometry.setDrawRange(0, Math.max(1, Math.floor(count * ratio)));
     };
-    setPointBudget(this.snow);
+    setPointBudget(this.microfauna);
     setPointBudget(this.bubbles);
     const shaftIndices = this.shafts?.geometry?.index?.count ?? 0;
     if (shaftIndices) {
       const count = Math.max(12, Math.floor((shaftIndices * ratio) / 12) * 12);
       this.shafts.geometry.setDrawRange(0, count);
     }
-    const schoolLimit = this.quality < 0.55 ? 2 : this.quality < 0.86 ? 4 : this.schools.length;
-    this.schools.forEach((school, index) => { school.visible = index < schoolLimit; });
+    const faunaCapacity = this.fauna?.userData?.capacity ?? 0;
+    if (faunaCapacity) {
+      this.fauna.geometry.instanceCount = Math.max(120, Math.floor(faunaCapacity * ratio));
+    }
   }
 
   switchLevel({ exterior, root = null } = {}) {
@@ -888,7 +963,7 @@ export class OceanEnvironment {
     this.surface.position.z = cameraPosition.z;
     this.shafts.position.x = cameraPosition.x + Math.sin(timeSeconds * 0.035) * 4.2;
     this.shafts.position.z = cameraPosition.z + Math.cos(timeSeconds * 0.029) * 3.6;
-    this.snow.position.set(
+    this.microfauna.position.set(
       cameraPosition.x + Math.sin(timeSeconds * 0.052) * 1.8,
       cameraPosition.y + Math.sin(timeSeconds * 0.031) * 0.38,
       cameraPosition.z + Math.cos(timeSeconds * 0.047) * 1.4,
@@ -898,20 +973,8 @@ export class OceanEnvironment {
       cameraPosition.y - 1.5,
       cameraPosition.z + Math.cos(timeSeconds * 0.064) * 2.1,
     );
-    // Fish are world-space wildlife. They must not inherit cameraPosition:
-    // camera-relative schools keep the exact player's speed and screen-space
-    // distance, so their formations look like artifacts attached to the view.
-    for (const school of this.schools) {
-      const data = school.userData.oceanSchool;
-      const routePhase = timeSeconds * data.routeSpeed + data.routePhase;
-      const heading = Math.cos(routePhase) * data.direction;
-      school.position.set(
-        data.originX + Math.sin(routePhase) * data.routeRadius * data.direction,
-        data.originY + Math.sin(routePhase * 1.37 + data.routePhase) * data.verticalSway,
-        data.originZ + Math.cos(routePhase * 0.81) * data.routeDepth,
-      );
-      school.material.uniforms.uFlip.value = heading < 0 ? 1 : 0;
-    }
+    // The instanced fauna stays in world space. The shared time uniform moves
+    // every school on the GPU without JS object traversal or allocations.
   }
 
   dispose() {
@@ -919,7 +982,7 @@ export class OceanEnvironment {
     this.disposed = true;
     this.clearCaustics();
     disposeTree(this.root);
-    const textures = [this.backgroundTexture, this.causticsTexture, this.bubbleTexture, ...this.fishTextures];
+    const textures = [this.backgroundTexture, this.causticsTexture];
     new Set(textures.filter(Boolean)).forEach((texture) => texture.dispose());
     this.scene.background = INTERIOR_FOG;
     this.scene.environment = null;

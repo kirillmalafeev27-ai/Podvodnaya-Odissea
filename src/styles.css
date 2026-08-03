@@ -54,6 +54,38 @@ button {
   pointer-events: none;
 }
 
+#hud::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(circle at 50% 48%, transparent 42%, rgba(95, 5, 13, 0.18) 72%, rgba(20, 0, 4, 0.68) 100%);
+  transition: opacity 900ms ease;
+}
+
+html.leviathan-threat #hud::before {
+  opacity: 0.34;
+  animation: leviathan-threat-pulse 3.2s ease-in-out infinite;
+}
+
+html.leviathan-imminent #hud::before {
+  opacity: 0.62;
+  animation-duration: 1.05s;
+}
+
+@keyframes leviathan-threat-pulse {
+  0%, 100% { filter: saturate(0.86); }
+  50% { filter: saturate(1.32); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.leviathan-threat #hud::before {
+    animation: none;
+  }
+}
+
 html[data-pointer-lock="1"] #game-canvas {
   cursor: none;
 }

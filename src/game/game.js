@@ -16,6 +16,7 @@ import { GameplayAssetLibrary } from "./gameplay-assets.js";
 import { detectDeviceProfile, lowDeviceProfile } from "./device-profile.js";
 import { MobileControls } from "./mobile-controls.js";
 import { OceanEnvironment } from "./ocean-environment.js";
+import { LeviathanController } from "./leviathan.js";
 import { QuestionDeck } from "./questions.js";
 import { getQuestionSettings } from "./question-engine.js";
 import { RuntimeMeshEditor } from "./runtime-editor.js";
@@ -36,6 +37,8 @@ const FPS_MAX_PITCH = 1.35;
 const POST_FX_MIN_TEXTURE_SIZE = 4096;
 const POST_FX_SLOW_FRAME_LIMIT = 48;
 const POST_FX_SLOW_FRAME_SECONDS = 1 / 28;
+const UI_TICK_INTERVAL_MS = 100;
+const MOVEMENT_UI_INTERVAL_MS = 80;
 
 function normalizeRecallAnswer(value) {
   return String(value ?? "")
@@ -234,6 +237,12 @@ export class UnderwaterGame {
     this.lastLightingUpdateAt = -Infinity;
     this.distanceCullMeshes = [];
     this.lastDistanceCullAt = -Infinity;
+    this.distanceCullCursor = 0;
+    this.distanceCullingSuspended = false;
+    this.lastUiTickAt = -Infinity;
+    this.lastMovementUiAt = -Infinity;
+    this.lastMovementUiActive = false;
+    this.lastMovementUiGranted = -1;
     this.staticLevelObjects = [];
     this.postFx = null;
     this.postFxSlowFrames = 0;
@@ -338,6 +347,12 @@ export class UnderwaterGame {
     this.gameplayAssets = new GameplayAssetLibrary(this.gltfLoader);
 
     this.cacheUi();
+    this.leviathan = new LeviathanController({
+      scene: this.scene,
+      loader: this.gltfLoader,
+      onKill: (cause) => this.die(cause),
+      onNotice: (message, tone, duration) => this.toast(message, tone, duration),
+    });
     this.bindEvents();
     this.createPartDots();
   }
@@ -351,7 +366,7 @@ export class UnderwaterGame {
       "nav-cells", "nav-obstacles", "nav-cell-size", "nav-move-distance", "nav-move-remaining", "nav-last-vector",
       "movement-budget-card", "movement-budget-value", "movement-budget-status", "movement-budget-fill",
       "loading-screen", "loading-title",
-      "loading-text", "loading-fill", "loading-percent", "death-screen", "victory-screen",
+      "loading-text", "loading-fill", "loading-percent", "death-screen", "death-cause", "death-title", "death-copy", "victory-screen",
       "toast-stack",
     ];
     this.ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
@@ -736,6 +751,8 @@ export class UnderwaterGame {
 
   prepareDistanceCulling() {
     this.distanceCullMeshes = [];
+    this.distanceCullCursor = 0;
+    this.distanceCullingSuspended = false;
     if (!LEVELS[this.currentLevelId]?.exterior || !this.gltfRoot) return;
     this.gltfRoot.updateMatrixWorld(true);
     this.gltfRoot.traverse((object) => {
@@ -751,26 +768,42 @@ export class UnderwaterGame {
         position: object.getWorldPosition(new THREE.Vector3()),
         maxDistanceSq: maxDistance * maxDistance,
         layerMask: object.layers.mask,
+        culled: false,
       });
     });
     this.updateDistanceCulling(performance.now(), true);
   }
 
   restoreDistanceCulling() {
-    for (const entry of this.distanceCullMeshes) entry.object.layers.mask = entry.layerMask;
+    for (const entry of this.distanceCullMeshes) {
+      if (!entry.culled) continue;
+      entry.object.layers.mask = entry.layerMask;
+      entry.culled = false;
+    }
   }
 
   updateDistanceCulling(now, force = false) {
-    if (!force && now - this.lastDistanceCullAt < this.performanceProfile.cullIntervalMs) return;
-    this.lastDistanceCullAt = now;
+    if (!this.distanceCullMeshes.length) return;
     if (this.isEditorActive() || !LEVELS[this.currentLevelId]?.exterior) {
-      this.restoreDistanceCulling();
+      if (!this.distanceCullingSuspended) this.restoreDistanceCulling();
+      this.distanceCullingSuspended = true;
       return;
     }
-    for (const entry of this.distanceCullMeshes) {
-      if (entry.position.distanceToSquared(this.camera.position) > entry.maxDistanceSq) entry.object.layers.set(2);
+    this.distanceCullingSuspended = false;
+    const count = this.distanceCullMeshes.length;
+    const targetFrames = Math.max(1, Math.round(this.performanceProfile.cullIntervalMs / (1000 / 60)));
+    const batchSize = force ? count : Math.max(24, Math.ceil(count / targetFrames));
+    for (let offset = 0; offset < batchSize; offset += 1) {
+      const index = (this.distanceCullCursor + offset) % count;
+      const entry = this.distanceCullMeshes[index];
+      const shouldCull = entry.position.distanceToSquared(this.camera.position) > entry.maxDistanceSq;
+      if (shouldCull === entry.culled) continue;
+      if (shouldCull) entry.object.layers.set(2);
       else entry.object.layers.mask = entry.layerMask;
+      entry.culled = shouldCull;
     }
+    this.distanceCullCursor = (this.distanceCullCursor + batchSize) % count;
+    this.lastDistanceCullAt = now;
   }
 
   updatePostFxPerformance(dt) {
@@ -1211,6 +1244,9 @@ export class UnderwaterGame {
         ? new THREE.Vector3().fromArray(this.state.data.playerPosition)
         : null;
       await this.loadLevel(initialLevelId, null, savedPosition);
+      void this.leviathan.load().catch((error) => {
+        console.warn("Leviathan visual could not be loaded; encounter rules remain active.", error);
+      });
       if (this.state.data.won) this.toast("Корабль уже собран. Можно продолжать исследование.", "success");
       this.toast("Правильный ответ открывает запас пути. Затем плывите сами клавишами WASD — остаток дистанции сохраняется, пока вы стоите.", "success", 7000);
     } catch (error) {
@@ -1277,6 +1313,7 @@ export class UnderwaterGame {
       : intendedPosition;
     this.player.position.copy(safePosition);
     this.player.visible = false;
+    this.leviathan.setLevel(levelId, this.player.position);
     this.yaw = THREE.MathUtils.degToRad(this.state.data.playerHeading || 0);
     this.pitch = 0;
     this.player.rotation.y = this.yaw;
@@ -1813,7 +1850,10 @@ export class UnderwaterGame {
     if (cost) this.state.useOxygen(cost);
     this.state.recordAnswer(correct);
     if (correct) this.questions.accept?.(question);
-    else this.questions.release?.(question);
+    else {
+      this.questions.release?.(question);
+      this.leviathan.notifyWrongAnswer(this.player.position, this.activeQuestionMode, performance.now());
+    }
     this.updateHud();
     return this.state.data.oxygen <= 0;
   }
@@ -1880,6 +1920,20 @@ export class UnderwaterGame {
   }
 
   updateMovementDataAttributes(active) {
+    const now = performance.now();
+    const grantedChanged = this.lastMovementUiGranted !== this.grantedMoveDistance;
+    const activeChanged = this.lastMovementUiActive !== active;
+    const completed = this.remainingMoveDistance <= 0.001;
+    if (!activeChanged && !grantedChanged && completed) return;
+    if (
+      !activeChanged
+      && !grantedChanged
+      && !completed
+      && now - this.lastMovementUiAt < MOVEMENT_UI_INTERVAL_MS
+    ) return;
+    this.lastMovementUiAt = now;
+    this.lastMovementUiActive = active;
+    this.lastMovementUiGranted = this.grantedMoveDistance;
     const root = document.documentElement;
     root.dataset.moveRemaining = this.remainingMoveDistance.toFixed(3);
     root.dataset.moveGranted = this.grantedMoveDistance.toFixed(3);
@@ -2265,7 +2319,7 @@ export class UnderwaterGame {
     }
   }
 
-  die() {
+  die(cause = "oxygen") {
     if (this.dead || this.loading) return;
     this.dead = true;
     this.resetMovementAllowance();
@@ -2275,8 +2329,21 @@ export class UnderwaterGame {
     const { droppedPartId } = this.state.registerDeath(this.currentLevelId, position, this.player.rotation.y);
     if (droppedPartId) this.attachCarriedVisual(null);
     this.player.visible = false;
+    document.documentElement.dataset.deathCause = cause;
+    if (cause === "leviathan") {
+      this.ui["death-cause"].textContent = "КОНТАКТ С ЛЕВИАФАНОМ";
+      this.ui["death-title"].textContent = "Хищник настиг водолаза";
+      this.ui["death-copy"].textContent = "Тело продолжит дрейфовать на месте гибели. Переносимая запчасть осталась рядом и не пропадёт.";
+    } else {
+      this.ui["death-cause"].textContent = "КИСЛОРОД ИСЧЕРПАН";
+      this.ui["death-title"].textContent = "Связь с водолазом потеряна";
+      this.ui["death-copy"].textContent = "Тело продолжит дрейфовать на месте гибели. Переносимая запчасть осталась рядом и не пропадёт.";
+    }
     this.ui["death-screen"].classList.remove("hidden");
-    this.toast(droppedPartId ? "Запчасть дрейфует рядом с телом и останется там после перезагрузки." : "Тело осталось дрейфовать в этом секторе.", "danger", 5000);
+    const deathMessage = cause === "leviathan"
+      ? "Левиафан настиг вас. Спасательный маяк зафиксировал место гибели."
+      : (droppedPartId ? "Запчасть дрейфует рядом с телом и останется там после перезагрузки." : "Тело осталось дрейфовать в этом секторе.");
+    this.toast(deathMessage, "danger", 5000);
     this.updateHud();
   }
 
@@ -2358,44 +2425,47 @@ export class UnderwaterGame {
       || this.state.data.oxygen <= 0
       || this.state.data.oxygen >= GAME_CONFIG.oxygen.max
     ) {
-      this.state.save();
+      this.state.scheduleSave();
       this.saveTimer = 0;
     }
     if (!atBase && before > 0 && this.state.data.oxygen <= 0) this.die();
   }
 
-  updateWorldAnimation(now, dt) {
-    for (const object of [...this.worldParts.values(), ...this.worldGas.values()]) {
-      const phase = object.userData.phase ?? 0;
-      if (object.userData.deathDrop && object.userData.corpseAnchor && object.userData.deathOffset) {
-        const body = corpseCurrentPosition(
-          object.userData.corpseAnchor,
-          object.userData.corpsePhase ?? 0,
-          now,
-          TEMP_A,
-        );
-        const offset = object.userData.deathOffset;
-        const swing = Math.sin(now * 0.00018 + phase) * 0.15;
-        const cosine = Math.cos(swing);
-        const sine = Math.sin(swing);
-        const offsetX = offset.x * cosine - offset.z * sine;
-        const offsetZ = offset.x * sine + offset.z * cosine;
-        object.position.set(
-          body.x + offsetX + Math.sin(now * 0.00041 + phase) * 0.1,
-          body.y + offset.y + Math.sin(now * 0.00063 + phase) * 0.13,
-          body.z + offsetZ + Math.cos(now * 0.00037 + phase) * 0.1,
-        );
-        object.rotation.x = Math.sin(now * 0.00031 + phase) * 0.12;
-        object.rotation.z = Math.cos(now * 0.00027 + phase) * 0.16;
-      } else {
-        object.position.y = (object.userData.anchorY ?? object.position.y) + Math.sin(now * 0.0017 + phase) * 0.16;
-      }
-      object.rotation.y += dt * 0.35;
-      if (object.userData.sonarUntil && now > object.userData.sonarUntil) {
-        object.scale.divideScalar(1.12);
-        object.userData.sonarUntil = 0;
-      }
+  updateFloatingResource(object, now, dt) {
+    const phase = object.userData.phase ?? 0;
+    if (object.userData.deathDrop && object.userData.corpseAnchor && object.userData.deathOffset) {
+      const body = corpseCurrentPosition(
+        object.userData.corpseAnchor,
+        object.userData.corpsePhase ?? 0,
+        now,
+        TEMP_A,
+      );
+      const offset = object.userData.deathOffset;
+      const swing = Math.sin(now * 0.00018 + phase) * 0.15;
+      const cosine = Math.cos(swing);
+      const sine = Math.sin(swing);
+      const offsetX = offset.x * cosine - offset.z * sine;
+      const offsetZ = offset.x * sine + offset.z * cosine;
+      object.position.set(
+        body.x + offsetX + Math.sin(now * 0.00041 + phase) * 0.1,
+        body.y + offset.y + Math.sin(now * 0.00063 + phase) * 0.13,
+        body.z + offsetZ + Math.cos(now * 0.00037 + phase) * 0.1,
+      );
+      object.rotation.x = Math.sin(now * 0.00031 + phase) * 0.12;
+      object.rotation.z = Math.cos(now * 0.00027 + phase) * 0.16;
+    } else {
+      object.position.y = (object.userData.anchorY ?? object.position.y) + Math.sin(now * 0.0017 + phase) * 0.16;
     }
+    object.rotation.y += dt * 0.35;
+    if (object.userData.sonarUntil && now > object.userData.sonarUntil) {
+      object.scale.divideScalar(1.12);
+      object.userData.sonarUntil = 0;
+    }
+  }
+
+  updateWorldAnimation(now, dt) {
+    for (const object of this.worldParts.values()) this.updateFloatingResource(object, now, dt);
+    for (const object of this.worldGas.values()) this.updateFloatingResource(object, now, dt);
     for (const corpse of this.worldCorpses) {
       const phase = corpse.userData.phase ?? 0;
       const anchor = corpse.userData.anchor;
@@ -2417,6 +2487,17 @@ export class UnderwaterGame {
     this.particles.position.x = this.camera.position.x;
     this.particles.position.z = this.camera.position.z;
     this.particles.rotation.y += dt * 0.002;
+  }
+
+  updateLeviathan(now, dt) {
+    this.leviathan.update({
+      now,
+      dt,
+      playerPosition: this.player.position,
+      thinking: Boolean(this.activeQuestion || this.quizLocked),
+      questionMode: this.activeQuestionMode,
+      paused: this.loading || this.dead || this.isEditorActive(),
+    });
   }
 
   updateCamera(now = performance.now()) {
@@ -2583,6 +2664,7 @@ export class UnderwaterGame {
     this.updateMovement(now, dt);
     this.updateOxygen(dt);
     this.updateWorldAnimation(now, dt);
+    this.updateLeviathan(now, dt);
     this.updateCamera(now);
     this.oceanEnvironment.update(now * 0.001, dt, this.camera.position);
     this.updateLocalLighting(now);
@@ -2592,15 +2674,18 @@ export class UnderwaterGame {
     this.editor.update();
     this.navEditor.update();
     if (!this.loading) {
-      this.updateZoneUi();
-      this.updateHud();
       this.checkExteriorAutoPortal();
-      this.checkContext();
       this.prefetchNearbyPortalLevel(now);
+      if (now - this.lastUiTickAt >= UI_TICK_INTERVAL_MS) {
+        this.lastUiTickAt = now;
+        this.updateZoneUi();
+        this.updateHud();
+        this.checkContext();
+        document.documentElement.dataset.playerX = this.player.position.x.toFixed(3);
+        document.documentElement.dataset.playerY = this.player.position.y.toFixed(3);
+        document.documentElement.dataset.playerZ = this.player.position.z.toFixed(3);
+      }
     }
-    document.documentElement.dataset.playerX = this.player.position.x.toFixed(3);
-    document.documentElement.dataset.playerY = this.player.position.y.toFixed(3);
-    document.documentElement.dataset.playerZ = this.player.position.z.toFixed(3);
     this.renderFrame(now);
   };
 }

@@ -140,6 +140,8 @@ function migrate(value) {
 
 export class GameState {
   constructor() {
+    this.pendingSaveHandle = null;
+    this.pendingSaveKind = null;
     this.data = this.load();
   }
 
@@ -154,8 +156,40 @@ export class GameState {
   }
 
   save() {
+    this.cancelScheduledSave();
+    this.writeSave();
+  }
+
+  writeSave() {
     this.data.updatedAt = new Date().toISOString();
     localStorage.setItem(GAME_CONFIG.storageKey, JSON.stringify(this.data));
+  }
+
+  scheduleSave() {
+    if (this.pendingSaveHandle !== null) return;
+    const commit = () => {
+      this.pendingSaveHandle = null;
+      this.pendingSaveKind = null;
+      this.writeSave();
+    };
+    if (typeof globalThis.requestIdleCallback === "function") {
+      this.pendingSaveKind = "idle";
+      this.pendingSaveHandle = globalThis.requestIdleCallback(commit, { timeout: 1200 });
+    } else {
+      this.pendingSaveKind = "timeout";
+      this.pendingSaveHandle = globalThis.setTimeout(commit, 80);
+    }
+  }
+
+  cancelScheduledSave() {
+    if (this.pendingSaveHandle === null) return;
+    if (this.pendingSaveKind === "idle" && typeof globalThis.cancelIdleCallback === "function") {
+      globalThis.cancelIdleCallback(this.pendingSaveHandle);
+    } else {
+      globalThis.clearTimeout(this.pendingSaveHandle);
+    }
+    this.pendingSaveHandle = null;
+    this.pendingSaveKind = null;
   }
 
   reset() {
