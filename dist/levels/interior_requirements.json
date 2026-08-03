@@ -1,0 +1,349 @@
+{
+  "version": 1,
+  "manifest_coordinate_space": "blender_z_up",
+  "glb_coordinate_space": "gltf_y_up",
+  "exterior": {
+    "file": "exterior_seafloor_all_locations.glb",
+    "known_unsafe_return_spawns": [
+      {
+        "location_id": "derelict_station",
+        "spawn_name": "SPAWN__EXTERIOR_RETURN__derelict_station",
+        "minimum_safe_horizontal_distance_m": 10.0,
+        "reason": "The return spawn is inside the closed derelict dome footprint."
+      },
+      {
+        "location_id": "sonar_beacon",
+        "spawn_name": "SPAWN__EXTERIOR_RETURN__sonar_beacon",
+        "minimum_safe_horizontal_distance_m": 5.4,
+        "reason": "The return spawn is inside the closed sonar beacon tower."
+      }
+    ]
+  },
+  "interiors": [
+    {
+      "id": "main_base",
+      "file": "interior_main_base.glb",
+      "required_zones": [
+        {
+          "name": "ZONE__COMMAND_CENTER",
+          "purpose": "mission control and communications"
+        },
+        {
+          "name": "ZONE__STORAGE",
+          "purpose": "oxygen, supplies and recovered modules"
+        },
+        {
+          "name": "ZONE__WORKSHOP",
+          "purpose": "submersible repair and upgrades"
+        }
+      ],
+      "required_modules": [
+        {
+          "module_key": "holo_console",
+          "min_count": 1
+        },
+        {
+          "module_key": "tri_console",
+          "min_count": 2
+        },
+        {
+          "module_key": "tri_bench",
+          "min_count": 1
+        },
+        {
+          "module_key": "server",
+          "min_count": 1
+        },
+        {
+          "module_key": "storage_pod",
+          "min_count": 3
+        },
+        {
+          "module_key": "cargo_crate",
+          "min_count": 3
+        },
+        {
+          "module_key": "fusion_generator",
+          "min_count": 1
+        },
+        {
+          "module_key": "robot_arm",
+          "min_count": 1
+        },
+        {
+          "module_key": "cable_reel",
+          "min_count": 1
+        },
+        {
+          "module_key": "equipment_case",
+          "min_count": 1
+        }
+      ],
+      "portal": {
+        "name": "PORTAL__main_base__TO_EXTERIOR",
+        "target_level": "exterior_seafloor_all_locations.glb",
+        "target_spawn": "SPAWN__EXTERIOR_RETURN__main_base"
+      },
+      "spawn": {
+        "name": "SPAWN__main_base__ENTRY",
+        "spawn_id": "main_base_entry"
+      }
+    },
+    {
+      "id": "research_outpost",
+      "file": "interior_research_outpost.glb",
+      "required_zones": [
+        {
+          "name": "ZONE__ANALYSIS_LAB",
+          "purpose": "sample analysis and language research"
+        },
+        {
+          "name": "ZONE__BIOLAB",
+          "purpose": "living specimens and cultivation"
+        },
+        {
+          "name": "ZONE__OBSERVATION",
+          "purpose": "briefing and specimen intake"
+        }
+      ],
+      "required_modules": [
+        {
+          "module_key": "microscope",
+          "min_count": 1
+        },
+        {
+          "module_key": "research_bench",
+          "min_count": 1
+        },
+        {
+          "module_key": "holo_table",
+          "min_count": 1
+        },
+        {
+          "module_key": "growth_capsule",
+          "min_count": 2
+        },
+        {
+          "module_key": "plant_crate",
+          "min_count": 1
+        },
+        {
+          "module_key": "cryo_cabinet",
+          "min_count": 1
+        },
+        {
+          "module_key": "stasis_pod",
+          "min_count": 1
+        },
+        {
+          "module_key": "field_console",
+          "min_count": 1
+        },
+        {
+          "module_key": "crystal_cluster_a",
+          "min_count": 1
+        }
+      ],
+      "portal": {
+        "name": "PORTAL__research_outpost__TO_EXTERIOR",
+        "target_level": "exterior_seafloor_all_locations.glb",
+        "target_spawn": "SPAWN__EXTERIOR_RETURN__research_outpost"
+      },
+      "spawn": {
+        "name": "SPAWN__research_outpost__ENTRY",
+        "spawn_id": "research_outpost_entry"
+      }
+    },
+    {
+      "id": "service_depot",
+      "file": "interior_service_depot.glb",
+      "required_zones": [
+        {
+          "name": "ZONE__REPAIR_BAY",
+          "purpose": "submersible and manipulator repair"
+        },
+        {
+          "name": "ZONE__OXYGEN_FUEL",
+          "purpose": "oxygen and energy storage"
+        },
+        {
+          "name": "ZONE__LOADING",
+          "purpose": "cargo intake and dispatch"
+        }
+      ],
+      "required_modules": [
+        {
+          "module_key": "tri_arm",
+          "min_count": 1
+        },
+        {
+          "module_key": "robot_arm",
+          "min_count": 1
+        },
+        {
+          "module_key": "articulate",
+          "min_count": 1
+        },
+        {
+          "module_key": "service_car",
+          "min_count": 1
+        },
+        {
+          "module_key": "cargo_platform",
+          "min_count": 1
+        },
+        {
+          "module_key": "fusion_cylinder",
+          "min_count": 3
+        },
+        {
+          "module_key": "storage_pod",
+          "min_count": 3
+        },
+        {
+          "module_key": "equipment_case",
+          "min_count": 3
+        },
+        {
+          "module_key": "cable_reel",
+          "min_count": 1
+        }
+      ],
+      "portal": {
+        "name": "PORTAL__service_depot__TO_EXTERIOR",
+        "target_level": "exterior_seafloor_all_locations.glb",
+        "target_spawn": "SPAWN__EXTERIOR_RETURN__service_depot"
+      },
+      "spawn": {
+        "name": "SPAWN__service_depot__ENTRY",
+        "spawn_id": "service_depot_entry"
+      }
+    },
+    {
+      "id": "derelict_station",
+      "file": "interior_derelict_station.glb",
+      "required_zones": [
+        {
+          "name": "ZONE__DAMAGED_CONTROL",
+          "purpose": "restore logs and station power"
+        },
+        {
+          "name": "ZONE__STASIS_CHAMBER",
+          "purpose": "abandoned stasis capsules"
+        },
+        {
+          "name": "ZONE__ARTIFACT_BAY",
+          "purpose": "unknown recovered object"
+        }
+      ],
+      "required_modules": [
+        {
+          "module_key": "cracked_console",
+          "min_count": 1
+        },
+        {
+          "module_key": "derelict_stasis",
+          "min_count": 2
+        },
+        {
+          "module_key": "cosmic_sphere",
+          "min_count": 1
+        },
+        {
+          "module_key": "cracked_platform",
+          "min_count": 1
+        },
+        {
+          "module_key": "cable_reel",
+          "min_count": 1
+        },
+        {
+          "module_key": "storage_crate",
+          "min_count": 1
+        },
+        {
+          "module_key": "storage_cube",
+          "min_count": 1
+        }
+      ],
+      "portal": {
+        "name": "PORTAL__derelict_station__TO_EXTERIOR",
+        "target_level": "exterior_seafloor_all_locations.glb",
+        "target_spawn": "SPAWN__EXTERIOR_RETURN__derelict_station"
+      },
+      "spawn": {
+        "name": "SPAWN__derelict_station__ENTRY",
+        "spawn_id": "derelict_station_entry"
+      }
+    },
+    {
+      "id": "sonar_beacon",
+      "file": "interior_sonar_beacon.glb",
+      "required_zones": [
+        {
+          "name": "ZONE__RELAY_CORE",
+          "purpose": "sonar relay and navigation network"
+        },
+        {
+          "name": "ZONE__MAINTENANCE",
+          "purpose": "power and signal maintenance"
+        }
+      ],
+      "required_modules": [
+        {
+          "module_key": "teleport_platform",
+          "min_count": 1
+        },
+        {
+          "module_key": "fusion_generator",
+          "min_count": 1
+        },
+        {
+          "module_key": "aurora_drone",
+          "min_count": 1
+        },
+        {
+          "module_key": "holo_console",
+          "min_count": 1
+        },
+        {
+          "module_key": "server",
+          "min_count": 1
+        },
+        {
+          "module_key": "fusion_cylinder",
+          "min_count": 1
+        },
+        {
+          "module_key": "field_console",
+          "min_count": 1
+        },
+        {
+          "module_key": "crystal_cluster_b",
+          "min_count": 4
+        }
+      ],
+      "portal": {
+        "name": "PORTAL__sonar_beacon__TO_EXTERIOR",
+        "target_level": "exterior_seafloor_all_locations.glb",
+        "target_spawn": "SPAWN__EXTERIOR_RETURN__sonar_beacon"
+      },
+      "spawn": {
+        "name": "SPAWN__sonar_beacon__ENTRY",
+        "spawn_id": "sonar_beacon_entry"
+      }
+    }
+  ],
+  "collision_requirements": {
+    "floor": {
+      "semantic": "walkable_floor",
+      "collision_hint": "floor",
+      "min_count": 1
+    },
+    "wall": {
+      "semantic": "interior_wall",
+      "collision_hint": "wall",
+      "min_count": 4
+    }
+  }
+}

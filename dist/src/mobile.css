@@ -1,0 +1,411 @@
+#mobile-controls {
+  display: none;
+}
+
+#interaction-hint.action-ready {
+  border-color: rgba(88, 241, 166, 0.82);
+  color: var(--ink);
+  background:
+    linear-gradient(120deg, rgba(88, 241, 166, 0.2), rgba(86, 232, 238, 0.12)),
+    rgba(3, 25, 29, 0.94);
+  box-shadow: 0 0 0 1px rgba(88, 241, 166, 0.14), 0 0 24px rgba(88, 241, 166, 0.24);
+  animation: action-ready-pulse 1.7s ease-in-out infinite;
+}
+
+.reduced-effects .glass,
+.reduced-effects .modal,
+.reduced-effects .debug-panel,
+.reduced-effects .editor-panel {
+  backdrop-filter: none !important;
+}
+
+.reduced-effects #interaction-hint.action-ready,
+.reduced-effects.low-oxygen #oxygen-fill {
+  animation: none;
+}
+
+@keyframes action-ready-pulse {
+  50% {
+    border-color: rgba(183, 255, 255, 0.96);
+    box-shadow: 0 0 0 3px rgba(88, 241, 166, 0.09), 0 0 34px rgba(88, 241, 166, 0.36);
+  }
+}
+
+@media (pointer: coarse), (max-width: 900px) {
+  #mobile-controls {
+    position: absolute;
+    inset: 0;
+    z-index: 9;
+    display: block;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  #mobile-controls button {
+    margin: 0;
+    border: 1px solid rgba(124, 229, 236, 0.36);
+    color: var(--ink);
+    background:
+      linear-gradient(145deg, rgba(92, 219, 228, 0.13), transparent 58%),
+      rgba(2, 20, 27, 0.82);
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.06), 0 9px 24px rgba(0, 0, 0, 0.27);
+    font: 700 13px/1 "Cascadia Mono", "Consolas", monospace;
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #mobile-controls button:focus-visible {
+    outline: 2px solid var(--cyan);
+    outline-offset: 2px;
+  }
+
+  #mobile-controls button.pressed,
+  #mobile-controls button:active {
+    border-color: var(--cyan);
+    background: rgba(21, 105, 115, 0.86);
+    box-shadow: inset 0 0 18px rgba(86, 232, 238, 0.22), 0 0 18px rgba(86, 232, 238, 0.2);
+    transform: scale(0.94);
+  }
+
+  .mobile-dpad {
+    position: absolute;
+    left: max(10px, env(safe-area-inset-left));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    width: 138px;
+    height: 138px;
+    display: grid;
+    grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+    gap: 5px;
+    pointer-events: none;
+  }
+
+  .mobile-dpad::before {
+    content: "ПЛЫТЬ";
+    grid-area: 2 / 2;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgba(96, 208, 217, 0.12);
+    border-radius: 12px;
+    color: rgba(167, 224, 229, 0.48);
+    background: rgba(2, 15, 20, 0.42);
+    font: 700 7px "Cascadia Mono", "Consolas", monospace;
+    letter-spacing: 0.1em;
+  }
+
+  .mobile-move {
+    min-width: 0;
+    min-height: 0;
+    border-radius: 13px;
+  }
+
+  .move-forward { grid-area: 1 / 2; }
+  .move-left { grid-area: 2 / 1; }
+  .move-back { grid-area: 3 / 2; }
+  .move-right { grid-area: 2 / 3; }
+
+  .mobile-look {
+    position: absolute;
+    right: max(11px, env(safe-area-inset-right));
+    bottom: max(11px, env(safe-area-inset-bottom));
+    width: 122px;
+    height: 122px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 50%;
+  }
+
+  .mobile-look::before,
+  .mobile-look::after,
+  .mobile-look i {
+    content: "";
+    position: absolute;
+    border: 1px solid rgba(113, 220, 229, 0.23);
+    border-radius: 50%;
+    pointer-events: none;
+  }
+
+  .mobile-look::before { inset: 13px; }
+  .mobile-look::after { inset: 30px; }
+  .mobile-look i { width: 8px; height: 8px; background: rgba(183, 255, 255, 0.66); }
+
+  .mobile-look span {
+    position: absolute;
+    bottom: 17px;
+    color: rgba(183, 255, 255, 0.68);
+    font-size: 7px;
+    letter-spacing: 0.14em;
+  }
+
+  .mobile-actions {
+    position: absolute;
+    right: max(9px, env(safe-area-inset-right));
+    bottom: calc(max(11px, env(safe-area-inset-bottom)) + 132px);
+    display: flex;
+    gap: 7px;
+    align-items: end;
+    pointer-events: none;
+  }
+
+  .mobile-actions button {
+    min-width: 72px;
+    min-height: 45px;
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    justify-content: center;
+    padding: 7px 9px;
+    border-radius: 11px;
+  }
+
+  .mobile-actions b {
+    min-width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgba(124, 229, 236, 0.35);
+    border-radius: 6px;
+    color: var(--cyan-bright);
+    font-size: 9px;
+  }
+
+  .mobile-actions span {
+    max-width: 86px;
+    overflow: hidden;
+    font: 700 8px/1.15 "Segoe UI", sans-serif;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-actions button:disabled {
+    opacity: 0.48;
+    filter: saturate(0.3);
+  }
+
+  .mobile-actions button.available {
+    border-color: rgba(88, 241, 166, 0.88);
+    color: #d4ffe7;
+    background: rgba(24, 104, 72, 0.86);
+    box-shadow: 0 0 22px rgba(88, 241, 166, 0.28);
+    animation: action-ready-pulse 1.7s ease-in-out infinite;
+  }
+
+  .topbar {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    min-height: 74px;
+    grid-template-columns: minmax(0, 1fr) minmax(112px, 0.42fr);
+    gap: 15px;
+    padding: 11px 14px;
+  }
+
+  .mission-block {
+    display: none;
+  }
+
+  .oxygen-block {
+    display: flex;
+    min-width: 108px;
+  }
+
+  .oxygen-block small {
+    display: none;
+  }
+
+  #objective-card {
+    top: calc(max(8px, env(safe-area-inset-top)) + 84px);
+    left: max(8px, env(safe-area-inset-left));
+    width: min(260px, calc(100vw - 16px));
+    padding: 12px 14px;
+  }
+
+  #interaction-hint {
+    bottom: calc(max(11px, env(safe-area-inset-bottom)) + 186px);
+    min-height: 42px;
+    max-width: calc(100vw - 24px);
+    justify-content: center;
+    font-size: 10px;
+  }
+
+  #movement-budget-card {
+    bottom: calc(max(11px, env(safe-area-inset-bottom)) + 148px);
+    width: min(470px, calc(100vw - 184px));
+  }
+
+  #quiz-panel {
+    right: 50%;
+    bottom: calc(max(11px, env(safe-area-inset-bottom)) + 151px);
+    width: min(600px, calc(100vw - 22px));
+    max-height: calc(100vh - 178px - env(safe-area-inset-top));
+    overflow-y: auto;
+    padding: 20px;
+    transform: translateX(50%);
+  }
+
+  html[data-quiz-open="1"] #movement-budget-card,
+  html[data-quiz-open="1"] #objective-card,
+  html[data-quiz-open="1"] #interaction-hint {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  #toast-stack {
+    top: calc(max(8px, env(safe-area-inset-top)) + 84px);
+    width: min(480px, calc(100vw - 20px));
+  }
+
+  #controls-hint {
+    display: none;
+  }
+
+  .debug-panel,
+  .editor-panel {
+    top: calc(max(8px, env(safe-area-inset-top)) + 82px);
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 4px);
+    max-height: none;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 620px), (max-width: 520px) {
+  .topbar {
+    grid-template-columns: minmax(0, 1fr) 106px;
+  }
+
+  .location-block strong {
+    font-size: 14px;
+  }
+
+  .location-block > span:last-child {
+    display: none;
+  }
+
+  #objective-card {
+    width: min(220px, calc(100vw - 16px));
+  }
+
+  #objective-card p {
+    display: none;
+  }
+
+  #movement-budget-card {
+    width: calc(100vw - 20px);
+  }
+
+  .movement-budget small {
+    max-width: 54%;
+  }
+
+  #quiz-panel h2 {
+    font-size: 20px;
+  }
+
+  #quiz-context {
+    min-height: 52px;
+    padding: 13px 14px;
+    font-size: 17px;
+  }
+
+  .quiz-question-translation {
+    margin-top: 10px;
+    padding-top: 9px;
+    font-size: 14px;
+  }
+
+  .quiz-answer {
+    min-height: 52px;
+    font-size: 15px;
+  }
+
+  .quiz-recall-form {
+    grid-template-columns: 1fr;
+  }
+
+  .quiz-recall-input,
+  .quiz-recall-button {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .quiz-recall-input {
+    font-size: 16px;
+  }
+
+  .quiz-recall-button,
+  .quiz-recall-status,
+  .quiz-recall-explanation {
+    grid-column: 1;
+  }
+
+  #quiz-panel footer span:first-child {
+    max-width: 74%;
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  .topbar {
+    min-height: 58px;
+    padding-block: 7px;
+  }
+
+  #objective-card,
+  #movement-budget-card {
+    display: none;
+  }
+
+  #interaction-hint {
+    top: calc(max(8px, env(safe-area-inset-top)) + 65px);
+    bottom: auto;
+  }
+
+  #quiz-panel {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: min(560px, calc(100vw - 292px));
+    max-height: calc(100vh - 76px - env(safe-area-inset-top));
+    padding: 15px;
+  }
+
+  #quiz-panel h2 {
+    margin-top: 9px;
+    font-size: 18px;
+  }
+
+  #quiz-context {
+    margin-bottom: 9px;
+  }
+
+  .quiz-answer {
+    min-height: 48px;
+    padding-block: 8px;
+    font-size: 14px;
+  }
+
+  .quiz-recall-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px;
+  }
+
+  .quiz-recall-input,
+  .quiz-recall-button {
+    min-height: 48px;
+  }
+
+  .quiz-recall-button {
+    width: auto;
+    padding-inline: 12px;
+  }
+
+  .quiz-recall-status,
+  .quiz-recall-explanation {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #interaction-hint.action-ready,
+  .mobile-actions button.available {
+    animation: none;
+  }
+}

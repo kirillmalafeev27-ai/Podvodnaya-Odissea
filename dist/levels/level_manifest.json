@@ -1,0 +1,1109 @@
+{
+  "version": 1,
+  "style": "Abyssal Signal — Expedition Levels v1",
+  "units": "meters",
+  "exterior": {
+    "id": "seafloor_world",
+    "file": "exterior_seafloor_all_locations.glb",
+    "contains_interiors": false,
+    "player_start": "SPAWN__PLAYER_START",
+    "terrain_profile": "mountainous_ridged_bowls",
+    "route_corridor_inner_m": 5.5,
+    "route_corridor_outer_m": 10.5,
+    "exploration_focus": "bases hidden in valleys between seafloor ridges",
+    "terrain_material_layers": 4,
+    "terrain_material_projection": "dominant_axis_glb_safe",
+    "biome_placement": "weighted_lobed_low_mid_high_clusters_with_voids",
+    "silhouette_profiles": [
+      "low",
+      "mid",
+      "high"
+    ],
+    "site_integration": "sediment_apron_plus_basin_outcrops"
+  },
+  "locations": [
+    {
+      "id": "main_base",
+      "title_ru": "Главная подводная база",
+      "theme": "safe_hub",
+      "exterior_position": [
+        0.0,
+        0.0,
+        1.482
+      ],
+      "exterior_portal": "PORTAL__main_base__TO_INTERIOR",
+      "exterior_return_spawn": "SPAWN__EXTERIOR_RETURN__main_base",
+      "interior_file": "interior_main_base.glb",
+      "interior_entry_spawn": "SPAWN__main_base__ENTRY",
+      "interior_exit_portal": "PORTAL__main_base__TO_EXTERIOR",
+      "transition": "loading_screen"
+    },
+    {
+      "id": "research_outpost",
+      "title_ru": "Исследовательский пост",
+      "theme": "biolab",
+      "exterior_position": [
+        -198.0,
+        142.0,
+        -7.548
+      ],
+      "exterior_portal": "PORTAL__research_outpost__TO_INTERIOR",
+      "exterior_return_spawn": "SPAWN__EXTERIOR_RETURN__research_outpost",
+      "interior_file": "interior_research_outpost.glb",
+      "interior_entry_spawn": "SPAWN__research_outpost__ENTRY",
+      "interior_exit_portal": "PORTAL__research_outpost__TO_EXTERIOR",
+      "transition": "loading_screen"
+    },
+    {
+      "id": "service_depot",
+      "title_ru": "Сервисно-заправочная станция",
+      "theme": "industrial",
+      "exterior_position": [
+        172.0,
+        128.0,
+        -6.493
+      ],
+      "exterior_portal": "PORTAL__service_depot__TO_INTERIOR",
+      "exterior_return_spawn": "SPAWN__EXTERIOR_RETURN__service_depot",
+      "interior_file": "interior_service_depot.glb",
+      "interior_entry_spawn": "SPAWN__service_depot__ENTRY",
+      "interior_exit_portal": "PORTAL__service_depot__TO_EXTERIOR",
+      "transition": "loading_screen"
+    },
+    {
+      "id": "derelict_station",
+      "title_ru": "Заброшенная станция",
+      "theme": "derelict",
+      "exterior_position": [
+        -215.0,
+        -172.0,
+        -15.95
+      ],
+      "exterior_portal": "PORTAL__derelict_station__TO_INTERIOR",
+      "exterior_return_spawn": "SPAWN__EXTERIOR_RETURN__derelict_station",
+      "interior_file": "interior_derelict_station.glb",
+      "interior_entry_spawn": "SPAWN__derelict_station__ENTRY",
+      "interior_exit_portal": "PORTAL__derelict_station__TO_EXTERIOR",
+      "transition": "loading_screen"
+    },
+    {
+      "id": "sonar_beacon",
+      "title_ru": "Маяк-ретранслятор",
+      "theme": "crystal_relay",
+      "exterior_position": [
+        148.0,
+        -198.0,
+        -17.497
+      ],
+      "exterior_portal": "PORTAL__sonar_beacon__TO_INTERIOR",
+      "exterior_return_spawn": "SPAWN__EXTERIOR_RETURN__sonar_beacon",
+      "interior_file": "interior_sonar_beacon.glb",
+      "interior_entry_spawn": "SPAWN__sonar_beacon__ENTRY",
+      "interior_exit_portal": "PORTAL__sonar_beacon__TO_EXTERIOR",
+      "transition": "loading_screen"
+    }
+  ],
+  "files": [
+    {
+      "objects": 4020,
+      "mesh_objects": 4003,
+      "unique_meshes": 104,
+      "structural_detail_objects": 322,
+      "structural_detail_kinds": {
+        "belt": 8,
+        "brace": 32,
+        "conduit": 5,
+        "door_frame": 20,
+        "door_signal": 15,
+        "hull_panel": 93,
+        "nav_fin": 86,
+        "nav_fixture": 43,
+        "plinth": 13,
+        "roof_rail": 6,
+        "shell_signal": 1
+      },
+      "total_instance_triangles": 6710360,
+      "unique_mesh_triangles": 474830,
+      "materials": 114,
+      "images": 40,
+      "bounds_min": [
+        -367.522,
+        -371.703,
+        -36.0
+      ],
+      "bounds_max": [
+        367.522,
+        358.559,
+        45.554
+      ],
+      "terrain_min_z": -20.3021,
+      "terrain_max_z": 31.0,
+      "terrain_range_z": 51.3021,
+      "terrain_profile": "mountainous_ridged_bowls",
+      "terrain_height_std_m": 9.2108,
+      "terrain_p05_z": -13.6683,
+      "terrain_p50_z": 1.5061,
+      "terrain_p95_z": 17.945,
+      "terrain_p95_p05_m": 31.6133,
+      "terrain_slope_p50": 0.3187,
+      "terrain_slope_p90": 0.9362,
+      "terrain_slope_p95": 1.1761,
+      "terrain_slope_p99": 1.9391,
+      "terrain_slope_over_10deg_fraction": 0.7403,
+      "terrain_slope_over_18deg_fraction": 0.4912,
+      "terrain_grid_x": 260,
+      "terrain_grid_y": 230,
+      "map_size_x_m": 520.0,
+      "map_size_y_m": 460.0,
+      "map_area_m2": 239200.0,
+      "map_diagonal_m": 694.262,
+      "mesh_objects_per_1000_m2": 16.735,
+      "ocean_detail_objects": 763,
+      "biome_object_count": 3007,
+      "rock_count": 489,
+      "large_rock_count": 227,
+      "rock_diameter_p50_m": 5.749,
+      "rock_diameter_p90_m": 12.021,
+      "coral_patch_count": 580,
+      "kelp_ribbon_count": 378,
+      "seagrass_patch_count": 776,
+      "reef_groundcover_count": 359,
+      "modular_biome_count": 278,
+      "geology_landmark_count": 144,
+      "shelter_outcrop_count": 35,
+      "fish_school_count": 26,
+      "effective_fish_count": 234,
+      "location_count": 5,
+      "location_min_separation_m": 214.401,
+      "location_max_separation_m": 489.662,
+      "route_total_length_m": 1074.272,
+      "route_total_length_3d_m": 1089.346,
+      "route_slope_p95": 0.4356,
+      "site_shelter_min_median_rise_m": 8.211,
+      "site_shelter": {
+        "main_base": {
+          "rise_p25_m": 2.976,
+          "rise_median_m": 8.211,
+          "rise_p75_m": 14.012,
+          "high_sector_fraction": 0.521
+        },
+        "research_outpost": {
+          "rise_p25_m": 14.693,
+          "rise_median_m": 19.858,
+          "rise_p75_m": 25.635,
+          "high_sector_fraction": 1.0
+        },
+        "service_depot": {
+          "rise_p25_m": 20.951,
+          "rise_median_m": 23.028,
+          "rise_p75_m": 27.241,
+          "high_sector_fraction": 1.0
+        },
+        "derelict_station": {
+          "rise_p25_m": 23.634,
+          "rise_median_m": 27.319,
+          "rise_p75_m": 34.021,
+          "high_sector_fraction": 0.958
+        },
+        "sonar_beacon": {
+          "rise_p25_m": 28.93,
+          "rise_median_m": 33.518,
+          "rise_p75_m": 35.467,
+          "high_sector_fraction": 1.0
+        }
+      },
+      "terrain_material_layer_count": 4,
+      "terrain_material_projection": "dominant_axis_glb_safe",
+      "biome_cluster_count": 63,
+      "clustered_instance_count": 2371,
+      "low_profile_count": 1135,
+      "mid_profile_count": 1345,
+      "high_profile_count": 524,
+      "cluster_density_cv": 0.5315,
+      "cluster_density_contrast": 15.8,
+      "cluster_void_fraction": 0.1588,
+      "effective_reef_polyp_count": 3204,
+      "kelp_cluster_count": 50,
+      "site_integration_count": 5,
+      "site_integration_rock_count": 25,
+      "file": "exterior_seafloor_all_locations.glb",
+      "bytes": 9955756,
+      "sha256": "fd959721d0b195197f7eb7a71b0e24af28808c6092d0a70b85a51de556f18430",
+      "used_assets": [
+        {
+          "key": "aurora_drone",
+          "source": "Meshy_AI_Aurora_Ring_Drone_0730184945_generate_structural_textured.glb",
+          "instances": 2
+        },
+        {
+          "key": "basalt",
+          "source": "Meshy_AI_Azure_veined_Basalt_P_0730190439_generate_structural_textured.glb",
+          "instances": 56
+        },
+        {
+          "key": "cargo_platform",
+          "source": "Meshy_AI_Futuristic_Cargo_Plat_0730184956_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "conduit",
+          "source": "Meshy_AI_Interstellar_Conduit__0730185249_generate_structural_textured.glb",
+          "instances": 2
+        },
+        {
+          "key": "coral_garden",
+          "source": "Meshy_AI_Colorful_Coral_Garden_0730190445_generate_structural_textured.glb",
+          "instances": 118
+        },
+        {
+          "key": "coral_stone",
+          "source": "Meshy_AI_Coral_Among_the_Stone_0730191028_generate_structural_textured.glb",
+          "instances": 82
+        },
+        {
+          "key": "cracked_console",
+          "source": "Meshy_AI_Cracked_Command_Conso_0730190058_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "cracked_platform",
+          "source": "Meshy_AI_Cracked_Stone_Platfor_0730190422_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "crystal_cluster_a",
+          "source": "Meshy_AI_Azure_Crystal_Cluster_0730190425_generate_structural_textured.glb",
+          "instances": 28
+        },
+        {
+          "key": "crystal_cluster_b",
+          "source": "Meshy_AI_Azure_Crystal_Cluster_0730190441_generate_structural_textured.glb",
+          "instances": 27
+        },
+        {
+          "key": "crystal_spire",
+          "source": "Meshy_AI_Azure_Crystal_Spire_0730190411_generate_structural_textured.glb",
+          "instances": 22
+        },
+        {
+          "key": "derelict_stasis",
+          "source": "Meshy_AI_Derelict_Stasis_Capsu_0730190324_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "fusion_cylinder",
+          "source": "Meshy_AI_Fusion_Core_Cylinder_0730190356_generate_structural_textured.glb",
+          "instances": 2
+        },
+        {
+          "key": "growth_capsule",
+          "source": "Meshy_AI_Growth_Capsule_0730185140_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "kelp_garden",
+          "source": "Meshy_AI_Emerald_Kelp_Garden_0730190439_generate_structural_textured.glb",
+          "instances": 83
+        },
+        {
+          "key": "landing_pad",
+          "source": "Meshy_AI_Starport_Landing_Pad_0730183417_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "lava_spire",
+          "source": "Meshy_AI_Azure_Lava_Spire_0730190509_generate_structural_textured.glb",
+          "instances": 16
+        },
+        {
+          "key": "loading_module",
+          "source": "Meshy_AI_Interstellar_Loading__0730185010_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "pedestrian_gate",
+          "source": "Meshy_AI_Futuristic_Pedestrian_0730185301_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "portal_ring",
+          "source": "Meshy_AI_Quantum_Portal_Ring_0730184938_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "rusted_portal",
+          "source": "Meshy_AI_Rusted_Portal_0730190054_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "service_car",
+          "source": "Meshy_AI_High_Tech_Service_Car_0730185303_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "stone_tower",
+          "source": "Meshy_AI_Stone_Tower_of_Blue_C_0730190418_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "teleport_ring",
+          "source": "Meshy_AI_Teleportation_Ring_0730184523_generate_structural_textured.glb",
+          "instances": 3
+        },
+        {
+          "key": "tri_arm",
+          "source": "Meshy_AI_Tri_Arm_Robotic_Platf_0730191001_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "utility_pod",
+          "source": "Meshy_AI_Bluecore_Utility_Pod_0730190954_generate_structural_textured.glb",
+          "instances": 2
+        }
+      ],
+      "level_id": "seafloor_world"
+    },
+    {
+      "objects": 176,
+      "mesh_objects": 170,
+      "unique_meshes": 19,
+      "structural_detail_objects": 96,
+      "structural_detail_kinds": {
+        "cable": 1,
+        "ceiling_truss": 5,
+        "door_frame": 4,
+        "door_signal": 3,
+        "floor_grate": 9,
+        "floor_plate": 40,
+        "light_box": 3,
+        "pipe": 2,
+        "pipe_drop": 3,
+        "plinth": 4,
+        "truss_bracket": 10,
+        "wall_panel": 12
+      },
+      "total_instance_triangles": 227181,
+      "unique_mesh_triangles": 146433,
+      "materials": 70,
+      "images": 25,
+      "bounds_min": [
+        -24.225,
+        -19.691,
+        -0.36
+      ],
+      "bounds_max": [
+        24.225,
+        17.225,
+        7.05
+      ],
+      "terrain_min_z": null,
+      "terrain_max_z": null,
+      "terrain_range_z": null,
+      "terrain_profile": null,
+      "terrain_height_std_m": null,
+      "terrain_p05_z": null,
+      "terrain_p50_z": null,
+      "terrain_p95_z": null,
+      "terrain_p95_p05_m": null,
+      "terrain_slope_p50": null,
+      "terrain_slope_p90": null,
+      "terrain_slope_p95": null,
+      "terrain_slope_p99": null,
+      "terrain_slope_over_10deg_fraction": null,
+      "terrain_slope_over_18deg_fraction": null,
+      "terrain_grid_x": null,
+      "terrain_grid_y": null,
+      "map_size_x_m": null,
+      "map_size_y_m": null,
+      "map_area_m2": null,
+      "map_diagonal_m": null,
+      "mesh_objects_per_1000_m2": null,
+      "ocean_detail_objects": 0,
+      "biome_object_count": 0,
+      "rock_count": 0,
+      "large_rock_count": 0,
+      "rock_diameter_p50_m": null,
+      "rock_diameter_p90_m": null,
+      "coral_patch_count": 0,
+      "kelp_ribbon_count": 0,
+      "seagrass_patch_count": 0,
+      "reef_groundcover_count": 0,
+      "modular_biome_count": 0,
+      "geology_landmark_count": 0,
+      "shelter_outcrop_count": 0,
+      "fish_school_count": 0,
+      "effective_fish_count": 0,
+      "location_count": null,
+      "location_min_separation_m": null,
+      "location_max_separation_m": null,
+      "route_total_length_m": null,
+      "route_total_length_3d_m": null,
+      "route_slope_p95": null,
+      "site_shelter_min_median_rise_m": null,
+      "site_shelter": {},
+      "terrain_material_layer_count": null,
+      "terrain_material_projection": null,
+      "biome_cluster_count": null,
+      "clustered_instance_count": null,
+      "low_profile_count": null,
+      "mid_profile_count": null,
+      "high_profile_count": null,
+      "cluster_density_cv": null,
+      "cluster_density_contrast": null,
+      "cluster_void_fraction": null,
+      "effective_reef_polyp_count": null,
+      "kelp_cluster_count": null,
+      "site_integration_count": null,
+      "site_integration_rock_count": null,
+      "file": "interior_main_base.glb",
+      "bytes": 3034388,
+      "sha256": "00cf84fd25da4e206ac8304ded4e4d9647263389400e43e351a975b7d70f0d73",
+      "used_assets": [
+        {
+          "key": "cable_reel",
+          "source": "Meshy_AI_Industrial_cable_reel_0730190402_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "cargo_crate",
+          "source": "Meshy_AI_Quantum_Cargo_Crate_0730185024_generate_structural_textured.glb",
+          "instances": 3
+        },
+        {
+          "key": "equipment_case",
+          "source": "Meshy_AI_Rugged_Equipment_Case_0730185239_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "fusion_generator",
+          "source": "Meshy_AI_Fusion_Core_Generator_0730185236_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "holo_console",
+          "source": "Meshy_AI_Holographic_Command_C_0730190947_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "robot_arm",
+          "source": "Meshy_AI_Industrial_Robotic_Ar_0730185230_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "server",
+          "source": "Meshy_AI_Nebula_Core_Server_0730185142_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "storage_pod",
+          "source": "Meshy_AI_Orbital_Storage_Pod_0730191013_generate_structural_textured.glb",
+          "instances": 3
+        },
+        {
+          "key": "teleport_ring",
+          "source": "Meshy_AI_Teleportation_Ring_0730184523_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "tri_bench",
+          "source": "Meshy_AI_Tri_Seat_Command_Benc_0730185103_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "tri_console",
+          "source": "Meshy_AI_Tri_Screen_Command_Co_0730185044_generate_structural_textured.glb",
+          "instances": 2
+        }
+      ],
+      "level_id": "main_base"
+    },
+    {
+      "objects": 154,
+      "mesh_objects": 148,
+      "unique_meshes": 18,
+      "structural_detail_objects": 86,
+      "structural_detail_kinds": {
+        "cable": 1,
+        "ceiling_truss": 5,
+        "door_frame": 4,
+        "door_signal": 3,
+        "floor_grate": 9,
+        "floor_plate": 30,
+        "light_box": 3,
+        "pipe": 2,
+        "pipe_drop": 3,
+        "plinth": 4,
+        "truss_bracket": 10,
+        "wall_panel": 12
+      },
+      "total_instance_triangles": 149537,
+      "unique_mesh_triangles": 121872,
+      "materials": 67,
+      "images": 24,
+      "bounds_min": [
+        -20.225,
+        -16.619,
+        -0.36
+      ],
+      "bounds_max": [
+        20.225,
+        15.225,
+        6.56
+      ],
+      "terrain_min_z": null,
+      "terrain_max_z": null,
+      "terrain_range_z": null,
+      "terrain_profile": null,
+      "terrain_height_std_m": null,
+      "terrain_p05_z": null,
+      "terrain_p50_z": null,
+      "terrain_p95_z": null,
+      "terrain_p95_p05_m": null,
+      "terrain_slope_p50": null,
+      "terrain_slope_p90": null,
+      "terrain_slope_p95": null,
+      "terrain_slope_p99": null,
+      "terrain_slope_over_10deg_fraction": null,
+      "terrain_slope_over_18deg_fraction": null,
+      "terrain_grid_x": null,
+      "terrain_grid_y": null,
+      "map_size_x_m": null,
+      "map_size_y_m": null,
+      "map_area_m2": null,
+      "map_diagonal_m": null,
+      "mesh_objects_per_1000_m2": null,
+      "ocean_detail_objects": 0,
+      "biome_object_count": 0,
+      "rock_count": 0,
+      "large_rock_count": 0,
+      "rock_diameter_p50_m": null,
+      "rock_diameter_p90_m": null,
+      "coral_patch_count": 0,
+      "kelp_ribbon_count": 0,
+      "seagrass_patch_count": 0,
+      "reef_groundcover_count": 0,
+      "modular_biome_count": 0,
+      "geology_landmark_count": 0,
+      "shelter_outcrop_count": 0,
+      "fish_school_count": 0,
+      "effective_fish_count": 0,
+      "location_count": null,
+      "location_min_separation_m": null,
+      "location_max_separation_m": null,
+      "route_total_length_m": null,
+      "route_total_length_3d_m": null,
+      "route_slope_p95": null,
+      "site_shelter_min_median_rise_m": null,
+      "site_shelter": {},
+      "terrain_material_layer_count": null,
+      "terrain_material_projection": null,
+      "biome_cluster_count": null,
+      "clustered_instance_count": null,
+      "low_profile_count": null,
+      "mid_profile_count": null,
+      "high_profile_count": null,
+      "cluster_density_cv": null,
+      "cluster_density_contrast": null,
+      "cluster_void_fraction": null,
+      "effective_reef_polyp_count": null,
+      "kelp_cluster_count": null,
+      "site_integration_count": null,
+      "site_integration_rock_count": null,
+      "file": "interior_research_outpost.glb",
+      "bytes": 2584924,
+      "sha256": "88481bc4e9f4af7b6c71019afbba4dab4ed2108386b775336b8433564bb0a24f",
+      "used_assets": [
+        {
+          "key": "cryo_cabinet",
+          "source": "Meshy_AI_Cryo_Jar_Storage_Cabi_0730185210_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "crystal_cluster_a",
+          "source": "Meshy_AI_Azure_Crystal_Cluster_0730190425_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "field_console",
+          "source": "Meshy_AI_Rugged_Holographic_Fi_0730185136_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "growth_capsule",
+          "source": "Meshy_AI_Growth_Capsule_0730185140_generate_structural_textured.glb",
+          "instances": 2
+        },
+        {
+          "key": "holo_table",
+          "source": "Meshy_AI_Holographic_Command_T_0730185053_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "microscope",
+          "source": "Meshy_AI_Advanced_Microscope_L_0730185117_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "plant_crate",
+          "source": "Meshy_AI_Futuristic_Plant_Crat_0730185154_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "portal_ring",
+          "source": "Meshy_AI_Quantum_Portal_Ring_0730184938_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "research_bench",
+          "source": "Meshy_AI_Nebula_Research_Bench_0730185121_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "stasis_pod",
+          "source": "Meshy_AI_Stasis_Pod_0730184523_generate_structural_textured.glb",
+          "instances": 1
+        }
+      ],
+      "level_id": "research_outpost"
+    },
+    {
+      "objects": 188,
+      "mesh_objects": 182,
+      "unique_meshes": 18,
+      "structural_detail_objects": 107,
+      "structural_detail_kinds": {
+        "cable": 1,
+        "ceiling_truss": 6,
+        "door_frame": 4,
+        "door_signal": 3,
+        "floor_grate": 9,
+        "floor_plate": 48,
+        "light_box": 3,
+        "pipe": 2,
+        "pipe_drop": 3,
+        "plinth": 4,
+        "truss_bracket": 12,
+        "wall_panel": 12
+      },
+      "total_instance_triangles": 215144,
+      "unique_mesh_triangles": 128852,
+      "materials": 67,
+      "images": 24,
+      "bounds_min": [
+        -24.225,
+        -21.0,
+        -0.36
+      ],
+      "bounds_max": [
+        24.225,
+        18.225,
+        7.16
+      ],
+      "terrain_min_z": null,
+      "terrain_max_z": null,
+      "terrain_range_z": null,
+      "terrain_profile": null,
+      "terrain_height_std_m": null,
+      "terrain_p05_z": null,
+      "terrain_p50_z": null,
+      "terrain_p95_z": null,
+      "terrain_p95_p05_m": null,
+      "terrain_slope_p50": null,
+      "terrain_slope_p90": null,
+      "terrain_slope_p95": null,
+      "terrain_slope_p99": null,
+      "terrain_slope_over_10deg_fraction": null,
+      "terrain_slope_over_18deg_fraction": null,
+      "terrain_grid_x": null,
+      "terrain_grid_y": null,
+      "map_size_x_m": null,
+      "map_size_y_m": null,
+      "map_area_m2": null,
+      "map_diagonal_m": null,
+      "mesh_objects_per_1000_m2": null,
+      "ocean_detail_objects": 0,
+      "biome_object_count": 0,
+      "rock_count": 0,
+      "large_rock_count": 0,
+      "rock_diameter_p50_m": null,
+      "rock_diameter_p90_m": null,
+      "coral_patch_count": 0,
+      "kelp_ribbon_count": 0,
+      "seagrass_patch_count": 0,
+      "reef_groundcover_count": 0,
+      "modular_biome_count": 0,
+      "geology_landmark_count": 0,
+      "shelter_outcrop_count": 0,
+      "fish_school_count": 0,
+      "effective_fish_count": 0,
+      "location_count": null,
+      "location_min_separation_m": null,
+      "location_max_separation_m": null,
+      "route_total_length_m": null,
+      "route_total_length_3d_m": null,
+      "route_slope_p95": null,
+      "site_shelter_min_median_rise_m": null,
+      "site_shelter": {},
+      "terrain_material_layer_count": null,
+      "terrain_material_projection": null,
+      "biome_cluster_count": null,
+      "clustered_instance_count": null,
+      "low_profile_count": null,
+      "mid_profile_count": null,
+      "high_profile_count": null,
+      "cluster_density_cv": null,
+      "cluster_density_contrast": null,
+      "cluster_void_fraction": null,
+      "effective_reef_polyp_count": null,
+      "kelp_cluster_count": null,
+      "site_integration_count": null,
+      "site_integration_rock_count": null,
+      "file": "interior_service_depot.glb",
+      "bytes": 2699004,
+      "sha256": "e91722d19d1685a23ced27857dd7dccbc5c80c9089e774471b7f5d2d726163aa",
+      "used_assets": [
+        {
+          "key": "articulate",
+          "source": "Meshy_AI_Industrial_Articulate_0730190345_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "cable_reel",
+          "source": "Meshy_AI_Industrial_cable_reel_0730190402_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "cargo_platform",
+          "source": "Meshy_AI_Futuristic_Cargo_Plat_0730184956_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "equipment_case",
+          "source": "Meshy_AI_Rugged_Equipment_Case_0730185239_generate_structural_textured.glb",
+          "instances": 3
+        },
+        {
+          "key": "fusion_cylinder",
+          "source": "Meshy_AI_Fusion_Core_Cylinder_0730190356_generate_structural_textured.glb",
+          "instances": 3
+        },
+        {
+          "key": "pedestrian_gate",
+          "source": "Meshy_AI_Futuristic_Pedestrian_0730185301_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "robot_arm",
+          "source": "Meshy_AI_Industrial_Robotic_Ar_0730185230_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "service_car",
+          "source": "Meshy_AI_High_Tech_Service_Car_0730185303_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "storage_pod",
+          "source": "Meshy_AI_Orbital_Storage_Pod_0730191013_generate_structural_textured.glb",
+          "instances": 3
+        },
+        {
+          "key": "tri_arm",
+          "source": "Meshy_AI_Tri_Arm_Robotic_Platf_0730191001_generate_structural_textured.glb",
+          "instances": 1
+        }
+      ],
+      "level_id": "service_depot"
+    },
+    {
+      "objects": 159,
+      "mesh_objects": 153,
+      "unique_meshes": 15,
+      "structural_detail_objects": 88,
+      "structural_detail_kinds": {
+        "cable": 1,
+        "ceiling_truss": 5,
+        "door_frame": 4,
+        "door_signal": 3,
+        "floor_grate": 9,
+        "floor_plate": 32,
+        "light_box": 3,
+        "pipe": 2,
+        "pipe_drop": 3,
+        "plinth": 4,
+        "truss_bracket": 10,
+        "wall_panel": 12
+      },
+      "total_instance_triangles": 126402,
+      "unique_mesh_triangles": 98942,
+      "materials": 61,
+      "images": 22,
+      "bounds_min": [
+        -21.725,
+        -16.723,
+        -0.656
+      ],
+      "bounds_max": [
+        21.725,
+        16.225,
+        6.56
+      ],
+      "terrain_min_z": null,
+      "terrain_max_z": null,
+      "terrain_range_z": null,
+      "terrain_profile": null,
+      "terrain_height_std_m": null,
+      "terrain_p05_z": null,
+      "terrain_p50_z": null,
+      "terrain_p95_z": null,
+      "terrain_p95_p05_m": null,
+      "terrain_slope_p50": null,
+      "terrain_slope_p90": null,
+      "terrain_slope_p95": null,
+      "terrain_slope_p99": null,
+      "terrain_slope_over_10deg_fraction": null,
+      "terrain_slope_over_18deg_fraction": null,
+      "terrain_grid_x": null,
+      "terrain_grid_y": null,
+      "map_size_x_m": null,
+      "map_size_y_m": null,
+      "map_area_m2": null,
+      "map_diagonal_m": null,
+      "mesh_objects_per_1000_m2": null,
+      "ocean_detail_objects": 0,
+      "biome_object_count": 0,
+      "rock_count": 0,
+      "large_rock_count": 0,
+      "rock_diameter_p50_m": null,
+      "rock_diameter_p90_m": null,
+      "coral_patch_count": 0,
+      "kelp_ribbon_count": 0,
+      "seagrass_patch_count": 0,
+      "reef_groundcover_count": 0,
+      "modular_biome_count": 0,
+      "geology_landmark_count": 0,
+      "shelter_outcrop_count": 0,
+      "fish_school_count": 0,
+      "effective_fish_count": 0,
+      "location_count": null,
+      "location_min_separation_m": null,
+      "location_max_separation_m": null,
+      "route_total_length_m": null,
+      "route_total_length_3d_m": null,
+      "route_slope_p95": null,
+      "site_shelter_min_median_rise_m": null,
+      "site_shelter": {},
+      "terrain_material_layer_count": null,
+      "terrain_material_projection": null,
+      "biome_cluster_count": null,
+      "clustered_instance_count": null,
+      "low_profile_count": null,
+      "mid_profile_count": null,
+      "high_profile_count": null,
+      "cluster_density_cv": null,
+      "cluster_density_contrast": null,
+      "cluster_void_fraction": null,
+      "effective_reef_polyp_count": null,
+      "kelp_cluster_count": null,
+      "site_integration_count": null,
+      "site_integration_rock_count": null,
+      "file": "interior_derelict_station.glb",
+      "bytes": 2116188,
+      "sha256": "1ca7992f3145739ac01336dda340d4a0f7775e79789e1ea344aad444af54bddc",
+      "used_assets": [
+        {
+          "key": "cable_reel",
+          "source": "Meshy_AI_Industrial_cable_reel_0730190402_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "cosmic_sphere",
+          "source": "Meshy_AI_Cosmic_Sphere_0730184523_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "cracked_console",
+          "source": "Meshy_AI_Cracked_Command_Conso_0730190058_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "cracked_platform",
+          "source": "Meshy_AI_Cracked_Stone_Platfor_0730190422_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "derelict_stasis",
+          "source": "Meshy_AI_Derelict_Stasis_Capsu_0730190324_generate_structural_textured.glb",
+          "instances": 2
+        },
+        {
+          "key": "rusted_portal",
+          "source": "Meshy_AI_Rusted_Portal_0730190054_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "storage_crate",
+          "source": "Meshy_AI_Quantum_Storage_Crate_0730184942_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "storage_cube",
+          "source": "Meshy_AI_Quantum_Storage_Cube_0730184544_generate_structural_textured.glb",
+          "instances": 1
+        }
+      ],
+      "level_id": "derelict_station"
+    },
+    {
+      "objects": 91,
+      "mesh_objects": 86,
+      "unique_meshes": 19,
+      "structural_detail_objects": 50,
+      "structural_detail_kinds": {
+        "ceiling_ring": 1,
+        "ceiling_truss": 12,
+        "door_frame": 4,
+        "door_signal": 3,
+        "floor_plate": 12,
+        "floor_ring": 1,
+        "light_box": 1,
+        "pipe": 4,
+        "wall_panel": 12
+      },
+      "total_instance_triangles": 157876,
+      "unique_mesh_triangles": 114343,
+      "materials": 63,
+      "images": 23,
+      "bounds_min": [
+        -15.232,
+        -17.691,
+        -0.25
+      ],
+      "bounds_max": [
+        15.232,
+        15.463,
+        9.05
+      ],
+      "terrain_min_z": null,
+      "terrain_max_z": null,
+      "terrain_range_z": null,
+      "terrain_profile": null,
+      "terrain_height_std_m": null,
+      "terrain_p05_z": null,
+      "terrain_p50_z": null,
+      "terrain_p95_z": null,
+      "terrain_p95_p05_m": null,
+      "terrain_slope_p50": null,
+      "terrain_slope_p90": null,
+      "terrain_slope_p95": null,
+      "terrain_slope_p99": null,
+      "terrain_slope_over_10deg_fraction": null,
+      "terrain_slope_over_18deg_fraction": null,
+      "terrain_grid_x": null,
+      "terrain_grid_y": null,
+      "map_size_x_m": null,
+      "map_size_y_m": null,
+      "map_area_m2": null,
+      "map_diagonal_m": null,
+      "mesh_objects_per_1000_m2": null,
+      "ocean_detail_objects": 0,
+      "biome_object_count": 0,
+      "rock_count": 0,
+      "large_rock_count": 0,
+      "rock_diameter_p50_m": null,
+      "rock_diameter_p90_m": null,
+      "coral_patch_count": 0,
+      "kelp_ribbon_count": 0,
+      "seagrass_patch_count": 0,
+      "reef_groundcover_count": 0,
+      "modular_biome_count": 0,
+      "geology_landmark_count": 0,
+      "shelter_outcrop_count": 0,
+      "fish_school_count": 0,
+      "effective_fish_count": 0,
+      "location_count": null,
+      "location_min_separation_m": null,
+      "location_max_separation_m": null,
+      "route_total_length_m": null,
+      "route_total_length_3d_m": null,
+      "route_slope_p95": null,
+      "site_shelter_min_median_rise_m": null,
+      "site_shelter": {},
+      "terrain_material_layer_count": null,
+      "terrain_material_projection": null,
+      "biome_cluster_count": null,
+      "clustered_instance_count": null,
+      "low_profile_count": null,
+      "mid_profile_count": null,
+      "high_profile_count": null,
+      "cluster_density_cv": null,
+      "cluster_density_contrast": null,
+      "cluster_void_fraction": null,
+      "effective_reef_polyp_count": null,
+      "kelp_cluster_count": null,
+      "site_integration_count": null,
+      "site_integration_rock_count": null,
+      "file": "interior_sonar_beacon.glb",
+      "bytes": 2369768,
+      "sha256": "828563828a0dc5a717999c2985417e83b2423ed246891b8b7a42c11817903559",
+      "used_assets": [
+        {
+          "key": "aurora_drone",
+          "source": "Meshy_AI_Aurora_Ring_Drone_0730184945_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "crystal_cluster_b",
+          "source": "Meshy_AI_Azure_Crystal_Cluster_0730190441_generate_structural_textured.glb",
+          "instances": 4
+        },
+        {
+          "key": "field_console",
+          "source": "Meshy_AI_Rugged_Holographic_Fi_0730185136_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "fusion_cylinder",
+          "source": "Meshy_AI_Fusion_Core_Cylinder_0730190356_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "fusion_generator",
+          "source": "Meshy_AI_Fusion_Core_Generator_0730185236_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "holo_console",
+          "source": "Meshy_AI_Holographic_Command_C_0730190947_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "server",
+          "source": "Meshy_AI_Nebula_Core_Server_0730185142_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "teleport_platform",
+          "source": "Meshy_AI_Teleportation_Platfor_0730190940_generate_structural_textured.glb",
+          "instances": 1
+        },
+        {
+          "key": "teleport_ring",
+          "source": "Meshy_AI_Teleportation_Ring_0730184523_generate_structural_textured.glb",
+          "instances": 1
+        }
+      ],
+      "level_id": "sonar_beacon"
+    }
+  ],
+  "notes": [
+    "The exterior GLB contains terrain and exterior shells only.",
+    "Each interior is a separate sealed GLB and is loaded through a named portal node.",
+    "Portal and spawn nodes include glTF extras exported from Blender custom properties.",
+    "Repeated modular props use linked mesh data inside Blender and shared mesh references in glTF.",
+    "Exterior nature is placed in authored ecological islands, preserving broad empty search corridors.",
+    "Cluster weights, anisotropic lobes, satellites and internal void wedges prevent uniform distribution.",
+    "Low, mid and high silhouettes reuse shared mesh prototypes for scalable rendering.",
+    "Ground materials use dominant-axis UV projection so steep walls keep the same texel scale as floors."
+  ]
+}

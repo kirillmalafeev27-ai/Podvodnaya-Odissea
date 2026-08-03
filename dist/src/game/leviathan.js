@@ -1,0 +1,312 @@
+import * as THREE from "three";
+import { GAME_CONFIG } from "./config.js";
+import {
+  isInsideLeviathanSearchZone,
+  leviathanDetectionChance,
+  leviathanSearchDelaySeconds,
+} from "./leviathan-rules.js";
+
+const TEMP_TARGET = new THREE.Vector3();
+const TEMP_DIRECTION = new THREE.Vector3();
+
+function setDataset(name, value) {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset[name] = String(value);
+}
+
+export class LeviathanController {
+  constructor({ scene, loader, onKill, onNotice, random = Math.random }) {
+    this.scene = scene;
+    this.loader = loader;
+    this.onKill = onKill;
+    this.onNotice = onNotice;
+    this.random = random;
+    this.config = GAME_CONFIG.leviathan;
+    this.root = new THREE.Group();
+    this.root.name = "LEVIATHAN__RUNTIME";
+    this.root.userData.runtimeInternal = true;
+    this.root.visible = false;
+    this.scene.add(this.root);
+    this.model = null;
+    this.mixer = null;
+    this.rig = null;
+    this.loadPromise = null;
+    this.levelId = null;
+    this.exterior = false;
+    this.state = "inactive";
+    this.search = null;
+    this.patrolIndex = 0;
+    this.positionInitialized = false;
+    this.idleThinkingSeconds = 0;
+    this.lastThinkingSample = new THREE.Vector3();
+    this.lastLogicAt = -Infinity;
+    this.nextDetectionRollAt = Infinity;
+    this.lastTelemetryAt = -Infinity;
+    this.threatLevel = "none";
+    this.lastKnownDistance = Infinity;
+    this.syncTelemetry(0, true);
+  }
+
+  load(url = this.config.asset) {
+    if (this.model) return Promise.resolve(this.model);
+    if (this.loadPromise) return this.loadPromise;
+    setDataset("leviathanLoaded", "loading");
+    this.loadPromise = new Promise((resolve, reject) => {
+      this.loader.load(url, resolve, undefined, reject);
+    }).then((gltf) => {
+      const model = gltf.scene;
+      model.name ||= "LEVIATHAN__MODEL";
+      model.traverse((object) => {
+        if (!object.isMesh) return;
+        object.frustumCulled = true;
+        object.castShadow = false;
+        object.receiveShadow = false;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) {
+          if (!material) continue;
+          material.envMapIntensity = Math.max(0.8, material.envMapIntensity ?? 0);
+        }
+      });
+
+      const bounds = new THREE.Box3().setFromObject(model);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      const longestSide = Math.max(size.x, size.y, size.z, 0.001);
+      const scale = this.config.displayLength / longestSide;
+      model.scale.setScalar(scale);
+      model.position.copy(center).multiplyScalar(-scale);
+      this.root.add(model);
+      this.model = model;
+      this.rig = {
+        jaw: model.getObjectByName("LEVIATHAN_JAW_JOINT"),
+        finLeft: model.getObjectByName("LEVIATHAN_FIN_JOINT_LEFT"),
+        finRight: model.getObjectByName("LEVIATHAN_FIN_JOINT_RIGHT"),
+        tail1: model.getObjectByName("LEVIATHAN_TAIL_JOINT_01"),
+        tail2: model.getObjectByName("LEVIATHAN_TAIL_JOINT_02"),
+        tail3: model.getObjectByName("LEVIATHAN_TAIL_JOINT_03"),
+      };
+      if (gltf.animations?.length) {
+        this.mixer = new THREE.AnimationMixer(model);
+        this.mixer.clipAction(gltf.animations[0]).play();
+      }
+      this.root.visible = this.exterior;
+      setDataset("leviathanLoaded", "1");
+      return model;
+    }).catch((error) => {
+      setDataset("leviathanLoaded", "error");
+      this.loadPromise = null;
+      throw error;
+    });
+    return this.loadPromise;
+  }
+
+  setLevel(levelId, playerPosition) {
+    if (levelId === this.levelId) return;
+    this.levelId = levelId;
+    const enteringExterior = levelId === "seafloor_world";
+    if (!enteringExterior) this.cancelSearch("level", false);
+    this.exterior = enteringExterior;
+    this.root.visible = Boolean(this.model && enteringExterior);
+    this.state = enteringExterior ? "patrol" : "inactive";
+    this.idleThinkingSeconds = 0;
+    if (playerPosition) this.lastThinkingSample.copy(playerPosition);
+    this.nextDetectionRollAt = Infinity;
+    if (enteringExterior) this.initializePatrolPosition(playerPosition);
+    this.syncTelemetry(performance.now(), true);
+  }
+
+  initializePatrolPosition(playerPosition) {
+    if (this.positionInitialized) return;
+    const player = playerPosition ?? new THREE.Vector3();
+    let selectedIndex = 0;
+    let selectedDifference = Infinity;
+    this.config.patrolRoute.forEach((point, index) => {
+      const distance = TEMP_TARGET.fromArray(point).distanceTo(player);
+      const difference = Math.abs(distance - 145);
+      if (difference < selectedDifference) {
+        selectedDifference = difference;
+        selectedIndex = index;
+      }
+    });
+    this.patrolIndex = selectedIndex;
+    this.root.position.fromArray(this.config.patrolRoute[selectedIndex]);
+    this.positionInitialized = true;
+  }
+
+  notifyWrongAnswer(playerPosition, mode = "recognition", now = performance.now()) {
+    if (!this.exterior || !playerPosition) return false;
+    this.startSearch(playerPosition, mode, now, "wrong-answer");
+    return true;
+  }
+
+  startSearch(playerPosition, mode, now, source) {
+    const delaySeconds = leviathanSearchDelaySeconds(mode, this.random());
+    this.search = {
+      center: playerPosition.clone(),
+      startedAt: now,
+      deadlineAt: now + delaySeconds * 1000,
+      durationMs: delaySeconds * 1000,
+      mode,
+      source,
+    };
+    this.state = "search";
+    this.idleThinkingSeconds = 0;
+    this.nextDetectionRollAt = Infinity;
+    this.onNotice?.(
+      source === "wrong-answer"
+        ? "Гидрофон: крупный хищник изменил курс. Покиньте район последней ошибки."
+        : "Гидрофон фиксирует приближение массивного живого объекта. Не оставайтесь на месте.",
+      "danger",
+      5200,
+    );
+    this.syncTelemetry(now, true);
+  }
+
+  cancelSearch(reason = "escape", notify = true) {
+    if (!this.search) return;
+    this.search = null;
+    this.state = this.exterior ? "patrol" : "inactive";
+    if (notify && reason === "escape") {
+      this.onNotice?.("Сигнал хищника ослаб: вы покинули район поиска.", "success", 3200);
+    }
+    this.syncTelemetry(performance.now(), true);
+  }
+
+  update({ now, dt, playerPosition, thinking = false, questionMode = "recognition", paused = false }) {
+    if (!this.exterior || !playerPosition) {
+      this.root.visible = false;
+      return;
+    }
+    this.root.visible = Boolean(this.model);
+    this.mixer?.update(Math.min(dt, 0.05));
+    this.updateRig(now);
+    if (!paused) {
+      this.updateBehavior(now, playerPosition, thinking, questionMode);
+      this.updateVisual(now, dt, playerPosition);
+    }
+    this.updateThreat(playerPosition);
+    this.syncTelemetry(now);
+  }
+
+  updateBehavior(now, playerPosition, thinking, questionMode) {
+    if (now - this.lastLogicAt < this.config.logicIntervalMs) return;
+    const elapsedSeconds = Number.isFinite(this.lastLogicAt)
+      ? Math.min(2, Math.max(0, now - this.lastLogicAt) / 1000)
+      : 0;
+    this.lastLogicAt = now;
+
+    if (this.search) {
+      if (!isInsideLeviathanSearchZone(playerPosition, this.search.center, this.config.searchRadius)) {
+        this.cancelSearch("escape", true);
+        return;
+      }
+      if (now >= this.search.deadlineAt) {
+        this.search = null;
+        this.state = "attack";
+        this.syncTelemetry(now, true);
+        this.onKill?.("leviathan");
+      }
+      return;
+    }
+
+    const moved = this.lastThinkingSample.distanceTo(playerPosition);
+    this.lastThinkingSample.copy(playerPosition);
+    if (!thinking || moved > this.config.stationaryTolerance) {
+      this.idleThinkingSeconds = 0;
+      this.nextDetectionRollAt = now + this.config.detectionRollIntervalSeconds * 1000;
+      return;
+    }
+    this.idleThinkingSeconds += elapsedSeconds;
+    if (!Number.isFinite(this.nextDetectionRollAt)) {
+      this.nextDetectionRollAt = now + this.config.detectionRollIntervalSeconds * 1000;
+    }
+    if (now < this.nextDetectionRollAt) return;
+    this.nextDetectionRollAt = now + this.config.detectionRollIntervalSeconds * 1000;
+    const chance = leviathanDetectionChance(this.idleThinkingSeconds);
+    if (this.random() < chance) this.startSearch(playerPosition, questionMode, now, "ambient-detection");
+  }
+
+  updateVisual(now, dt, playerPosition) {
+    if (!this.positionInitialized) this.initializePatrolPosition(playerPosition);
+    let speed = this.config.patrolSpeed;
+    if (this.search) {
+      speed = this.config.searchSpeed;
+      const progress = Math.min(1, Math.max(0, (now - this.search.startedAt) / this.search.durationMs));
+      const angle = now * 0.00016;
+      const orbitRadius = THREE.MathUtils.lerp(34, 11, progress);
+      TEMP_TARGET.copy(this.search.center);
+      TEMP_TARGET.x += Math.cos(angle) * orbitRadius;
+      TEMP_TARGET.y += 6 + Math.sin(angle * 1.7) * 4;
+      TEMP_TARGET.z += Math.sin(angle) * orbitRadius;
+      if (progress > 0.72) TEMP_TARGET.lerp(playerPosition, (progress - 0.72) / 0.28);
+    } else {
+      TEMP_TARGET.fromArray(this.config.patrolRoute[this.patrolIndex]);
+      if (this.root.position.distanceTo(TEMP_TARGET) < 10) {
+        this.patrolIndex = (this.patrolIndex + 1) % this.config.patrolRoute.length;
+        TEMP_TARGET.fromArray(this.config.patrolRoute[this.patrolIndex]);
+      }
+    }
+
+    TEMP_DIRECTION.copy(TEMP_TARGET).sub(this.root.position);
+    const distance = TEMP_DIRECTION.length();
+    if (distance > 0.01) {
+      TEMP_DIRECTION.multiplyScalar(1 / distance);
+      this.root.position.addScaledVector(TEMP_DIRECTION, Math.min(distance, speed * dt));
+      const horizontal = Math.hypot(TEMP_DIRECTION.x, TEMP_DIRECTION.z);
+      // The authored creature faces local -Z in Three.js.
+      const targetYaw = Math.atan2(-TEMP_DIRECTION.x, -TEMP_DIRECTION.z);
+      const targetPitch = Math.atan2(TEMP_DIRECTION.y, Math.max(0.001, horizontal));
+      const turnBlend = 1 - Math.exp(-2.1 * dt);
+      this.root.rotation.y = THREE.MathUtils.lerp(this.root.rotation.y, targetYaw, turnBlend);
+      this.root.rotation.x = THREE.MathUtils.lerp(this.root.rotation.x, targetPitch, turnBlend);
+    }
+    this.root.rotation.z = Math.sin(now * 0.00072) * 0.045;
+  }
+
+  updateRig(now) {
+    if (!this.rig || this.mixer) return;
+    const seconds = now * 0.001;
+    const urgency = this.search ? 1.65 : 1;
+    const wave = seconds * 1.25 * urgency;
+    if (this.rig.tail1) this.rig.tail1.rotation.y = Math.sin(wave) * 0.13;
+    if (this.rig.tail2) this.rig.tail2.rotation.y = Math.sin(wave - 0.62) * 0.20;
+    if (this.rig.tail3) this.rig.tail3.rotation.y = Math.sin(wave - 1.16) * 0.27;
+    const finStroke = Math.sin(seconds * 0.72 * urgency) * 0.11;
+    if (this.rig.finLeft) this.rig.finLeft.rotation.z = 0.08 + finStroke;
+    if (this.rig.finRight) this.rig.finRight.rotation.z = -0.08 - finStroke;
+    if (this.rig.jaw) {
+      const searchOpen = this.search ? 0.12 : 0.035;
+      this.rig.jaw.rotation.x = searchOpen + Math.max(0, Math.sin(seconds * 0.46)) * 0.055;
+    }
+  }
+
+  updateThreat(playerPosition) {
+    const distance = this.root.position.distanceTo(playerPosition);
+    this.lastKnownDistance = distance;
+    const nextThreat = this.search && distance <= this.config.imminentDistance
+      ? "imminent"
+      : this.search || distance <= this.config.nearDistance ? "near" : "none";
+    if (nextThreat === this.threatLevel) return;
+    this.threatLevel = nextThreat;
+    if (typeof document !== "undefined") {
+      document.documentElement.classList.toggle("leviathan-threat", nextThreat !== "none");
+      document.documentElement.classList.toggle("leviathan-imminent", nextThreat === "imminent");
+    }
+    if (nextThreat === "imminent") {
+      this.onNotice?.("Гидрофон перегружен: левиафан совсем близко.", "danger", 2800);
+    }
+  }
+
+  syncTelemetry(now, force = false) {
+    if (!force && now - this.lastTelemetryAt < this.config.telemetryIntervalMs) return;
+    this.lastTelemetryAt = now;
+    const remainingMs = this.search ? Math.max(0, this.search.deadlineAt - now) : 0;
+    setDataset("leviathanState", this.state);
+    setDataset("leviathanSearchRadius", this.search ? this.config.searchRadius : 0);
+    setDataset("leviathanSearchRemaining", (remainingMs / 1000).toFixed(1));
+    setDataset("leviathanDistance", Number.isFinite(this.lastKnownDistance) ? this.lastKnownDistance.toFixed(1) : "");
+    setDataset("leviathanDetectionChance", leviathanDetectionChance(this.idleThinkingSeconds).toFixed(4));
+    setDataset("leviathanThinkingSeconds", this.idleThinkingSeconds.toFixed(1));
+    setDataset("leviathanThreat", this.threatLevel);
+  }
+}
