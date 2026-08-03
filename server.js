@@ -6,11 +6,13 @@ import {
   QuestionRequestError,
   createQuestionGenerationService,
 } from "./src/server/question-generation.js";
+import { createRecallEvaluationService } from "./src/server/recall-evaluation.js";
 
 const projectRoot = fileURLToPath(new URL(".", import.meta.url));
 const JSON_LIMIT = 32 * 1024;
 const GENERATION_PATHS = new Set(["/api/questions/generate", "/api/generate-questions"]);
 const STATUS_PATHS = new Set(["/api/questions/status", "/api/quiz/status"]);
+const RECALL_PATH = "/api/check-recall-answer";
 const HEALTH_PATH = "/healthz";
 
 const MIME = {
@@ -238,13 +240,52 @@ async function dispatchQuestionApi(request, response, pathname, questionService,
   return true;
 }
 
+async function dispatchRecallApi(request, response, pathname, recallService, acceptEvaluation) {
+  if (pathname !== RECALL_PATH) return false;
+  if (request.method !== "POST") {
+    sendJson(response, 405, { correct: false });
+    return true;
+  }
+  if (!requestIsSameOrigin(request)) {
+    sendJson(response, 403, { correct: false });
+    return true;
+  }
+  if (!String(request.headers["content-type"] || "").toLowerCase().startsWith("application/json")) {
+    sendJson(response, 415, { correct: false });
+    return true;
+  }
+  const contentLength = Number(request.headers["content-length"] || 0);
+  if (Number.isFinite(contentLength) && contentLength > JSON_LIMIT) {
+    request.resume();
+    sendJson(response, 413, { correct: false });
+    return true;
+  }
+  if (!acceptEvaluation(request)) {
+    sendJson(response, 429, { correct: false });
+    return true;
+  }
+  try {
+    const input = await readJsonBody(request);
+    const result = await recallService.evaluate(input);
+    sendJson(response, 200, result);
+  } catch (error) {
+    sendJson(response, Number(error?.statusCode) || 500, {
+      correct: false,
+      error: "Answer evaluation failed",
+    });
+  }
+  return true;
+}
+
 export function createApplicationServer({
   servingRoot = projectRoot,
   questionService = createQuestionGenerationService(),
+  recallService = createRecallEvaluationService(),
   environment = process.env,
 } = {}) {
   const root = resolve(servingRoot);
   const acceptGeneration = createRateLimiter();
+  const acceptEvaluation = createRateLimiter({ maximum: 60 });
   const allowedHostnames = allowedHostnamesFromEnvironment(environment);
 
   const applicationServer = createServer(async (request, response) => {
@@ -276,6 +317,7 @@ export function createApplicationServer({
     }
 
     if (await dispatchQuestionApi(request, response, pathname, questionService, acceptGeneration)) return;
+    if (await dispatchRecallApi(request, response, pathname, recallService, acceptEvaluation)) return;
 
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, { ...commonHeaders(), Allow: "GET, HEAD" });

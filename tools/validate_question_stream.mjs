@@ -1,321 +1,174 @@
 import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-class MemoryStorage {
-  constructor() {
-    this.values = new Map();
-  }
-
-  getItem(key) {
-    return this.values.has(key) ? this.values.get(key) : null;
-  }
-
-  setItem(key, value) {
-    this.values.set(key, String(value));
-  }
-}
-
-globalThis.window = { localStorage: new MemoryStorage() };
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const storage = new Map();
+globalThis.window = {
+  localStorage: {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, String(value)),
+  },
+};
 
 const {
   DEFAULT_QUESTION_SETTINGS,
-  GRAMMAR_TOPICS,
-  LEXICAL_TOPICS,
+  QUESTION_MODES,
   QuestionStream,
   getQuestionSettings,
   normalizeQuestion,
   normalizeQuestionSettings,
-  questionFingerprint,
   setQuestionSettings,
 } = await import("../src/game/question-engine.js");
 const { QuestionDeck } = await import("../src/game/questions.js");
 
-function seededRandom(seed = 0x5ea5) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 0x100000000;
-  };
-}
-
-function question(index, prefix = "remote") {
+function rawQuestion(index, prefix = "pool") {
   return {
     id: `${prefix}-${index}`,
-    prompt: `Taucherfrage ${prefix} ${index}`,
-    context: "Unterwasserstation",
-    answers: [`richtig-${index}`, `falsch-a-${index}`, `falsch-b-${index}`],
+    prompt: "Вставьте правильную немецкую форму.",
+    context: `Ich lerne heute Wort ${index} ___.`,
+    translation: `Сегодня я учу немецкое слово ${index}.`,
+    answers: [`gern${index}`, `gerne${index}`, `guter${index}`, `gutes${index}`],
     correct: 0,
-    level: "A2",
-    topic: "Unterwasserexpedition",
+    lexicalTopic: "Alltag & Routinen",
+    grammarTopic: "Präsens",
   };
 }
 
-function reserve(mode = "mixed") {
-  return Array.from({ length: 7 }, (_, index) => ({
-    ...question(index, `reserve-${mode}`),
-    mode,
-  }));
-}
-
-const context = {
-  levelId: "seafloor_world",
-  location: "Морское дно",
-  zone: "Коралловая гряда",
-  objective: "Найти модуль корабля",
-};
-
-assert.deepEqual(normalizeQuestionSettings({ level: "???", mode: "???" }), {
+assert.deepEqual(QUESTION_MODES.map(({ id }) => id), ["recognition", "recall"]);
+assert.deepEqual(DEFAULT_QUESTION_SETTINGS, {
   level: "A2",
-  mode: "mixed",
+  mode: "recognition",
   lexicalTopic: "Alltag & Routinen",
   grammarTopic: "Präsens",
 });
-assert.equal(LEXICAL_TOPICS.length, 49);
-assert.equal(GRAMMAR_TOPICS.length, 51);
-assert.ok(!LEXICAL_TOPICS.includes("Künstliche Intelligenz"));
+assert.deepEqual(normalizeQuestionSettings({ level: "???", mode: "mixed" }), DEFAULT_QUESTION_SETTINGS);
 assert.deepEqual(normalizeQuestionSettings({
   level: "b1",
-  mode: "GRAMMAR",
-  lexicalTopic: "  Natur & Tiere  ",
+  mode: "RECALL",
+  lexicalTopic: "Natur & Tiere",
   grammarTopic: "Pra\u0308sens",
 }), {
   level: "B1",
-  mode: "grammar",
+  mode: "recall",
   lexicalTopic: "Natur & Tiere",
   grammarTopic: "Präsens",
 });
-assert.deepEqual(normalizeQuestionSettings({
-  lexicalTopic: "Неизвестная тема",
-  grammarTopic: "Неизвестная грамматика",
-}), DEFAULT_QUESTION_SETTINGS);
-setQuestionSettings({
+assert.deepEqual(setQuestionSettings({ mode: "recall", grammarTopic: "Perfekt" }), {
   level: "A2",
-  mode: "mixed",
-  lexicalTopic: "Natur & Tiere",
+  mode: "recall",
+  lexicalTopic: "Alltag & Routinen",
   grammarTopic: "Perfekt",
 });
 assert.deepEqual(getQuestionSettings(), {
   level: "A2",
-  mode: "mixed",
-  lexicalTopic: "Natur & Tiere",
+  mode: "recall",
+  lexicalTopic: "Alltag & Routinen",
   grammarTopic: "Perfekt",
 });
 
-assert.equal(normalizeQuestion(question(1))?.answers.length, 3);
-assert.equal(normalizeQuestion({ ...question(1), answers: ["a", "b", "c", "d"] }), null);
-assert.equal(normalizeQuestion({ ...question(1), answers: ["a", "a", "c"] }), null);
-assert.equal(normalizeQuestion({ ...question(1), correct: 4 }), null);
+assert.equal(normalizeQuestion({ ...rawQuestion(1), answers: ["eins", "zwei", "drei"] }), null);
+assert.equal(normalizeQuestion({ ...rawQuestion(1), answers: ["eins", "zwei", "drei", "drei"] }), null);
+assert.ok(normalizeQuestion(rawQuestion(1)));
 
+setQuestionSettings({
+  level: "A2",
+  mode: "recognition",
+  lexicalTopic: "Natur & Tiere",
+  grammarTopic: "Perfekt",
+});
 const calls = [];
-const request = async (url, options) => {
-  calls.push({ url, body: JSON.parse(options.body) });
-  return {
-    ok: true,
-    json: async () => ({
-      questions: [
-        ...Array.from({ length: 5 }, (_, index) => question(index)),
-        question(0),
-        { ...question(8), answers: ["gleich", "gleich", "anders"] },
-        { ...question(9), correct: 9 },
-      ],
-    }),
-  };
-};
-
 const stream = new QuestionStream({
-  resolveReserve: (_levelId, settings) => reserve(settings.mode),
-  request,
-  rng: seededRandom(),
-  batchSize: 8,
-});
-const firstPrefetch = stream.prefetch(context);
-const coalescedPrefetch = stream.prefetch(context);
-assert.strictEqual(firstPrefetch, coalescedPrefetch, "parallel prefetch was not coalesced");
-await firstPrefetch;
-assert.equal(calls.length, 1, "more than one request was sent for one tuple");
-const initialCoalescedRequestCount = calls.length;
-assert.equal(calls[0].url, "/api/questions/generate");
-assert.equal(calls[0].body.level, "A2");
-assert.equal(calls[0].body.mode, "mixed");
-assert.match(calls[0].body.context, /Морское дно/);
-assert.equal(calls[0].body.topic, "Natur & Tiere");
-assert.equal(calls[0].body.lexicalTopic, "Natur & Tiere");
-assert.equal(calls[0].body.grammarTopic, "Perfekt");
-assert.equal(calls[0].body.isWortstellung, false);
-assert.deepEqual(calls[0].body.exclude, []);
-
-const seen = new Set();
-for (let index = 0; index < 5; index += 1) {
-  const item = await stream.next(context);
-  assert.equal(item.answers.length, 3);
-  assert.ok(item.correct >= 0 && item.correct <= 2);
-  const number = Number(item.id.split("-").at(-1));
-  assert.equal(item.answers[item.correct], `richtig-${number}`, "answer shuffle lost the correct index");
-  assert.ok(!seen.has(questionFingerprint(item)), "duplicate entered the queue");
-  seen.add(questionFingerprint(item));
-}
-
-const wordOrderCalls = [];
-setQuestionSettings({
-  level: "A2",
-  mode: "mixed",
-  lexicalTopic: "Alltag & Routinen",
-  grammarTopic: "Wortstellung im Hauptsatz",
-});
-const wordOrderStream = new QuestionStream({
-  resolveReserve: (_levelId, settings) => reserve(settings.mode),
+  rng: () => 0.4,
+  batchSize: 4,
+  lowWaterMark: 2,
+  resolveReserve: () => [rawQuestion(1, "reserve"), rawQuestion(2, "reserve"), rawQuestion(3, "reserve")],
   request: async (_url, options) => {
-    wordOrderCalls.push(JSON.parse(options.body));
-    return { ok: true, json: async () => ({ questions: [] }) };
+    calls.push(JSON.parse(options.body));
+    return {
+      ok: true,
+      json: async () => ({ questions: [rawQuestion(10, "remote"), rawQuestion(11, "remote"), rawQuestion(12, "remote"), rawQuestion(13, "remote")] }),
+    };
   },
-  rng: seededRandom(5),
 });
-await wordOrderStream.prefetch(context);
-assert.equal(wordOrderCalls[0].grammarTopic, "Wortstellung im Hauptsatz");
-assert.equal(wordOrderCalls[0].isWortstellung, true);
+const context = { levelId: "seafloor_world", location: "морское дно", zone: "Коралловая гряда" };
+const first = await stream.next(context);
+assert.equal(first.answers.length, 4);
+await new Promise((resolveWait) => setTimeout(resolveWait, 0));
+assert.equal(calls.length, 1);
+assert.equal(calls[0].mode, "recognition");
+assert.equal(calls[0].lexicalTopic, "Natur & Tiere");
+assert.equal(calls[0].grammarTopic, "Perfekt");
+assert.doesNotMatch(calls[0].context, /море|дно|экспедиц|кислород|баз/iu);
 
-// A network failure never blocks the move and yields a valid local question.
-const quietStream = new QuestionStream({
-  resolveReserve: (_levelId, settings) => reserve(settings.mode),
-  request: async () => { throw new Error("offline"); },
-  rng: seededRandom(7),
-});
-const quietQuestion = await quietStream.next(context);
-assert.match(quietQuestion.id, /^reserve-mixed-/);
-assert.equal(quietQuestion.answers.length, 3);
-await new Promise((resolve) => setTimeout(resolve, 0));
-
-// Used prompts are included in the next request's exclusion list.
-const exclusionCalls = [];
-const exclusionStream = new QuestionStream({
-  resolveReserve: (_levelId, settings) => reserve(settings.mode),
-  request: async (_url, options) => {
-    exclusionCalls.push(JSON.parse(options.body));
-    return { ok: true, json: async () => ({ questions: [] }) };
-  },
-  rng: seededRandom(9),
-});
-const reserved = await exclusionStream.next(context);
-await [...exclusionStream.inFlight.values()][0];
-await exclusionStream.prefetch(context);
-assert.ok(exclusionCalls.at(-1).exclude.includes(reserved.prompt));
-
-// A response belonging to old topic settings is discarded even when level and
-// mode stay unchanged.
-let releaseOldRequest;
-let controlledCalls = 0;
-const controlledStream = new QuestionStream({
-  resolveReserve: (_levelId, settings) => reserve(settings.mode),
-  request: () => {
-    controlledCalls += 1;
-    if (controlledCalls === 1) {
-      return new Promise((resolve) => { releaseOldRequest = resolve; });
-    }
-    return Promise.resolve({ ok: true, json: async () => ({ questions: [] }) });
-  },
-  rng: seededRandom(11),
-});
-setQuestionSettings({
+const recognitionSettings = normalizeQuestionSettings({
   level: "A2",
-  mode: "mixed",
-  lexicalTopic: "Alltag & Routinen",
-  grammarTopic: "Präsens",
-});
-const oldRequest = controlledStream.prefetch(context);
-await Promise.resolve();
-setQuestionSettings({
-  level: "A2",
-  mode: "mixed",
+  mode: "recognition",
   lexicalTopic: "Natur & Tiere",
   grammarTopic: "Perfekt",
 });
-const currentQuestion = await controlledStream.next(context);
-assert.match(currentQuestion.id, /^reserve-mixed-/);
-releaseOldRequest({ ok: true, json: async () => ({ questions: [question(55, "stale")] }) });
-await oldRequest;
-const oldKey = "A2|mixed|Alltag & Routinen|Präsens|seafloor_world|Коралловая гряда";
-assert.equal(controlledStream.queues.get(oldKey)?.length ?? 0, 0, "stale response entered a live queue");
+const recallSettings = { ...recognitionSettings, mode: "recall" };
+assert.equal(
+  stream.keyFor({ levelId: "first", zone: "one" }, recognitionSettings),
+  stream.keyFor({ levelId: "another", zone: "two" }, recallSettings),
+  "recognition and recall must share one topic pool",
+);
+assert.notEqual(
+  stream.keyFor(context, recognitionSettings),
+  stream.keyFor(context, { ...recognitionSettings, grammarTopic: "Dativ" }),
+  "grammar topics must not share a pool",
+);
 
-// Grammar does not fragment expedition queues, but it is part of mixed and
-// grammar keys because it changes those generated pools.
-const expeditionSettings = normalizeQuestionSettings({
-  level: "A2",
-  mode: "expedition",
-  lexicalTopic: "Reisen & Tourismus",
-  grammarTopic: "Präsens",
-});
-const expeditionKey = controlledStream.keyFor(context, expeditionSettings);
-assert.equal(controlledStream.keyFor(context, {
-  ...expeditionSettings,
-  grammarTopic: "Perfekt",
-}), expeditionKey);
-assert.notEqual(controlledStream.keyFor(context, {
-  ...expeditionSettings,
-  mode: "mixed",
-}), controlledStream.keyFor(context, {
-  ...expeditionSettings,
-  mode: "mixed",
-  grammarTopic: "Perfekt",
-}));
+assert.equal(stream.release(first), true);
+assert.ok((stream.queues.get(stream.activeKey) ?? []).some((entry) => entry.id === first.id));
+assert.equal(stream.release(first), true);
+assert.equal((stream.queues.get(stream.activeKey) ?? []).filter((entry) => entry.id === first.id).length, 1);
+assert.equal(stream.accept(first), true);
 
-// The public adapter remains usable with the real local banks.
-setQuestionSettings({
-  level: "A1",
-  mode: "expedition",
-  lexicalTopic: "Notfälle & Sicherheit",
-  grammarTopic: "Imperativ",
+// An old request is discarded when its topic selection becomes stale, while a
+// recognition/recall switch deliberately keeps the same shared pool valid.
+let resolveRemote;
+const delayed = new QuestionStream({
+  resolveReserve: () => [rawQuestion(20, "reserve"), rawQuestion(21, "reserve"), rawQuestion(22, "reserve")],
+  request: () => new Promise((resolveRequest) => { resolveRemote = resolveRequest; }),
 });
-const deck = new QuestionDeck(seededRandom(13), {
-  request: async () => ({ ok: true, json: async () => ({ questions: [] }) }),
-});
-const deckQuestion = await deck.next("research_outpost", context);
-assert.equal(deckQuestion.answers.length, 3);
-assert.ok(deckQuestion.answers[deckQuestion.correct]);
+setQuestionSettings({ mode: "recognition", lexicalTopic: "Alltag & Routinen", grammarTopic: "Präsens" });
+const recognitionPending = delayed.prefetch(context);
+await new Promise((resolveWait) => setTimeout(resolveWait, 0));
+setQuestionSettings({ mode: "recall" });
+const recallPending = delayed.prefetch(context);
+assert.equal(delayed.inFlight.size, 1, "mode switch fragmented a shared in-flight pool");
+setQuestionSettings({ lexicalTopic: "Natur & Tiere" });
+resolveRemote({ ok: true, json: async () => ({ questions: [rawQuestion(30, "stale")] }) });
+await Promise.all([recognitionPending, recallPending]);
+assert.equal([...delayed.queues.values()].flat().some((item) => item.id === "stale-30"), false);
 
-// The offline grammar reserve prioritizes the selected topic, understands the
-// normalized singular/plural labels used by older local entries, and fills a
-// short topic pool only with level-safe questions.
-setQuestionSettings({
-  level: "B1",
-  mode: "grammar",
-  lexicalTopic: "Wissenschaft & Forschung",
-  grammarTopic: "Relativsätze",
-});
-const topicalDeck = new QuestionDeck(seededRandom(17), {
-  request: async () => ({ ok: true, json: async () => ({ questions: [] }) }),
-});
-const topicalQuestion = await topicalDeck.next("research_outpost", context);
-assert.equal(topicalQuestion.topic, "Relativsatz");
-assert.equal(topicalQuestion.lexicalTopic, "Wissenschaft & Forschung");
-assert.equal(topicalQuestion.grammarTopic, "Relativsätze");
-assert.equal(topicalQuestion.reservePriority, 1);
+setQuestionSettings({ level: "B2", mode: "recognition", lexicalTopic: "Arbeit & Beruf", grammarTopic: "Genitiv" });
+const deck = new QuestionDeck(() => 0.25, { request: null });
+const fallback = await deck.next("research_outpost", context);
+assert.equal(fallback.answers.length, 4);
+assert.equal(fallback.translation?.length > 0, true);
+assert.equal(fallback.lexicalTopic, "Arbeit & Beruf");
+assert.equal(fallback.grammarTopic, "Genitiv");
+assert.doesNotMatch(JSON.stringify(fallback), /экспедиц|подвод|кислород|станц|модул|сонар/iu);
+assert.equal(deck.release(fallback), true);
+assert.equal(deck.accept(fallback), true);
 
-setQuestionSettings({
-  level: "A1",
-  mode: "grammar",
-  lexicalTopic: "Alltag & Routinen",
-  grammarTopic: "Dativ",
-});
-const safeDeck = new QuestionDeck(seededRandom(19), {
-  request: async () => ({ ok: true, json: async () => ({ questions: [] }) }),
-});
-const safeSettings = getQuestionSettings();
-const safePool = safeDeck.engine.resolveReserve("seafloor_world", safeSettings);
-assert.ok(safePool.length >= 3);
-assert.ok(safePool.every((item) => item.level === "A1"));
-assert.ok(safePool.every((item) => item.lexicalTopic === "Alltag & Routinen"));
-assert.ok(safePool.every((item) => item.grammarTopic === "Dativ"));
-
-console.log(JSON.stringify({
+const report = {
   valid: true,
-  contract: {
-    answerCount: 3,
-    coalescedRequests: initialCoalescedRequestCount,
-    acceptedUnique: seen.size,
-    staleRejected: true,
-    topicsPersisted: true,
-    modeSpecificTopicKeys: true,
-    localReserve: true,
-    topicAwareLocalReserve: true,
-    levelSafeReserveSupplement: true,
+  generatedAt: new Date().toISOString(),
+  checks: {
+    twoModesOnly: true,
+    settingsPersisted: true,
+    exactlyFourGermanAnswers: true,
+    sharedRecognitionRecallPool: true,
+    topicCacheIsolation: true,
+    staleTopicDiscarded: true,
+    neutralLocalReserve: true,
+    releaseAndAcceptLifecycle: true,
   },
-}, null, 2));
+};
+await mkdir(resolve(projectRoot, "audit"), { recursive: true });
+await writeFile(resolve(projectRoot, "audit", "question_stream_report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
+console.log(JSON.stringify(report, null, 2));

@@ -17,6 +17,7 @@ import { detectDeviceProfile, lowDeviceProfile } from "./device-profile.js";
 import { MobileControls } from "./mobile-controls.js";
 import { OceanEnvironment } from "./ocean-environment.js";
 import { QuestionDeck } from "./questions.js";
+import { getQuestionSettings } from "./question-engine.js";
 import { RuntimeMeshEditor } from "./runtime-editor.js";
 import { GameState } from "./state.js";
 
@@ -35,6 +36,18 @@ const FPS_MAX_PITCH = 1.35;
 const POST_FX_MIN_TEXTURE_SIZE = 4096;
 const POST_FX_SLOW_FRAME_LIMIT = 48;
 const POST_FX_SLOW_FRAME_SECONDS = 1 / 28;
+
+function normalizeRecallAnswer(value) {
+  return String(value ?? "")
+    .normalize("NFKC")
+    .toLocaleLowerCase("de-DE")
+    .replace(/ä/gu, "ae")
+    .replace(/ö/gu, "oe")
+    .replace(/ü/gu, "ue")
+    .replace(/[„“”"'`´.,!?;:()[\]{}]/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
 const RENDER_PROFILES = Object.freeze({
   exterior: Object.freeze({
     exposure: 1.08,
@@ -139,16 +152,25 @@ function corpseCurrentPosition(anchor, phase, now, target = new THREE.Vector3())
   );
 }
 
-function disposeTree(root) {
+function disposeTree(root, disposeTextures = false) {
   const geometries = new Set();
   const materials = new Set();
+  const textures = new Set();
   root.traverse((object) => {
     if (object.geometry) geometries.add(object.geometry);
     if (Array.isArray(object.material)) object.material.forEach((material) => materials.add(material));
     else if (object.material) materials.add(object.material);
   });
+  if (disposeTextures) {
+    for (const material of materials) {
+      for (const slot of TEXTURE_SLOTS) {
+        if (material?.[slot]?.isTexture) textures.add(material[slot]);
+      }
+    }
+  }
   geometries.forEach((geometry) => geometry.dispose?.());
   materials.forEach((material) => material.dispose?.());
+  textures.forEach((texture) => texture.dispose?.());
   root.removeFromParent();
 }
 
@@ -165,6 +187,7 @@ export class UnderwaterGame {
     this.keys = new Set();
     this.pendingMove = null;
     this.activeQuestion = null;
+    this.activeQuestionMode = "recognition";
     this.questionRequestSequence = 0;
     this.remainingMoveDistance = 0;
     this.grantedMoveDistance = 0;
@@ -183,6 +206,11 @@ export class UnderwaterGame {
     this.levelContainer = null;
     this.gltfRoot = null;
     this.gameplayRoot = null;
+    this.activeLevelEntry = null;
+    this.levelCache = new Map();
+    this.levelLoadPromises = new Map();
+    this.lastPortalPreloadId = null;
+    this.lastLevelPreloadCheckAt = -Infinity;
     this.player = new THREE.Object3D();
     this.player.name = "PLAYER__FPS_ORIGIN";
     this.player.userData.runtimeInternal = true;
@@ -259,9 +287,7 @@ export class UnderwaterGame {
       anisotropyCap: this.performanceProfile.anisotropyCap,
     });
 
-    this.nav = new GridNavMesh(this.scene, (progress, text) => {
-      this.setLoadingProgress(0.68 + progress * 0.27, text);
-    });
+    this.nav = this.createNavMesh();
     this.editor = new RuntimeMeshEditor({
       scene: this.scene,
       camera: this.camera,
@@ -272,7 +298,10 @@ export class UnderwaterGame {
       },
       onToast: (message, tone) => this.toast(message, tone),
       onActiveChanged: (active) => this.setEditorCameraActive(active),
-      onResetRequested: () => this.loadLevel(this.currentLevelId, null, this.player.position.clone()),
+      onResetRequested: () => {
+        if (this.activeLevelEntry) this.activeLevelEntry.stale = true;
+        this.loadLevel(this.currentLevelId, null, this.player.position.clone());
+      },
     });
     this.navEditor = new RuntimeMeshEditor({
       scene: this.scene,
@@ -303,6 +332,7 @@ export class UnderwaterGame {
 
     this.dracoLoader = new DRACOLoader();
     this.dracoLoader.setDecoderPath("./levels/draco/");
+    this.dracoLoader.setWorkerLimit(this.performanceProfile.tier === "low" ? 1 : 2);
     this.gltfLoader = new GLTFLoader();
     this.gltfLoader.setDRACOLoader(this.dracoLoader);
     this.gameplayAssets = new GameplayAssetLibrary(this.gltfLoader);
@@ -766,6 +796,7 @@ export class UnderwaterGame {
 
     this.performanceProfile = lowDeviceProfile();
     this.performanceDowngraded = true;
+    this.dracoLoader.setWorkerLimit(1);
     this.postFxPermanentlyDisabled = true;
     this.renderer.shadowMap.enabled = false;
     this.renderer.transmissionResolutionScale = 0.42;
@@ -778,6 +809,7 @@ export class UnderwaterGame {
       );
     }
     this.oceanEnvironment.setQuality(this.performanceProfile.oceanQuality);
+    this.trimLevelCache();
     this.prepareDistanceCulling();
     this.resize();
   }
@@ -1001,6 +1033,165 @@ export class UnderwaterGame {
     this.requestGameplayPointerLock();
   }
 
+  createNavMesh() {
+    return new GridNavMesh(this.scene, (progress, text) => {
+      if (this.loading) this.setLoadingProgress(0.68 + progress * 0.27, text);
+    });
+  }
+
+  retainedLevelLimit() {
+    if (this.performanceProfile.tier === "low") return 3;
+    if (this.performanceProfile.tier === "balanced") return 5;
+    return Object.keys(LEVELS).length;
+  }
+
+  loadGltf(url, onProgress = null) {
+    return new Promise((resolve, reject) => {
+      this.gltfLoader.load(url, resolve, onProgress ?? undefined, reject);
+    });
+  }
+
+  loadLevelResource(levelId, onProgress = null) {
+    const cached = this.levelCache.get(levelId);
+    if (cached && !cached.stale) {
+      cached.lastUsedAt = performance.now();
+      return Promise.resolve(cached);
+    }
+    const pending = this.levelLoadPromises.get(levelId);
+    if (pending) return pending;
+
+    const level = LEVELS[levelId];
+    const promise = this.loadGltf(`./levels/${level.file}`, onProgress)
+      .then((gltf) => {
+        const container = new THREE.Group();
+        container.name = `CACHED_LEVEL__${levelId}`;
+        const entry = {
+          levelId,
+          container,
+          gltfRoot: gltf.scene,
+          nav: null,
+          configured: false,
+          pipelineWarmed: false,
+          stale: false,
+          lastUsedAt: performance.now(),
+        };
+        entry.gltfRoot.name ||= `GLTF__${levelId}`;
+        container.add(entry.gltfRoot);
+        this.levelCache.set(levelId, entry);
+        this.trimLevelCache();
+        return entry;
+      })
+      .finally(() => this.levelLoadPromises.delete(levelId));
+    this.levelLoadPromises.set(levelId, promise);
+    return promise;
+  }
+
+  preloadLevel(levelId) {
+    if (!LEVELS[levelId] || levelId === this.currentLevelId || document.hidden) return;
+    if (this.levelCache.get(levelId) && !this.levelCache.get(levelId).stale) return;
+    if (this.levelLoadPromises.has(levelId)) return;
+    void this.loadLevelResource(levelId).catch((error) => {
+      console.warn(`Background preload skipped for ${levelId}.`, error);
+    });
+  }
+
+  destroyLevelEntry(entry) {
+    if (!entry || entry === this.activeLevelEntry) return false;
+    entry.nav?.toggleDebug(false);
+    entry.nav?.clear();
+    entry.nav?.debugRoot?.removeFromParent();
+    disposeTree(entry.container, true);
+    if (this.levelCache.get(entry.levelId) === entry) this.levelCache.delete(entry.levelId);
+    return true;
+  }
+
+  trimLevelCache() {
+    const limit = this.retainedLevelLimit();
+    if (this.levelCache.size <= limit) return;
+    const candidates = [...this.levelCache.values()]
+      .filter((entry) => entry !== this.activeLevelEntry && entry.levelId !== "seafloor_world")
+      .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
+    while (this.levelCache.size > limit && candidates.length) {
+      this.destroyLevelEntry(candidates.shift());
+    }
+  }
+
+  deactivateCurrentLevel() {
+    if (!this.levelContainer) return;
+    this.editor.attachLevel(new THREE.Group(), "__none__");
+    this.navEditor.attachLevel(new THREE.Group(), "__none__");
+    this.nav.toggleDebug(false);
+    this.restoreDistanceCulling();
+    if (this.gameplayRoot) disposeTree(this.gameplayRoot);
+    this.levelContainer.removeFromParent();
+
+    const previousEntry = this.activeLevelEntry;
+    this.activeLevelEntry = null;
+    if (previousEntry?.stale) this.destroyLevelEntry(previousEntry);
+    this.levelContainer = null;
+    this.gltfRoot = null;
+    this.gameplayRoot = null;
+    this.staticLevelObjects = [];
+    this.distanceCullMeshes = [];
+    this.lightAnchors = [];
+  }
+
+  collectLevelContexts() {
+    this.portals = [];
+    this.zones = [];
+    this.gltfRoot?.traverse((object) => {
+      if (object.userData?.kind === "level_portal") this.portals.push(object);
+      if (object.userData?.kind === "interior_zone" || object.name.startsWith("ZONE__")) this.zones.push(object);
+    });
+  }
+
+  activateCachedVisuals(entry) {
+    this.levelContainer = entry.container;
+    this.gltfRoot = entry.gltfRoot;
+    this.scene.add(entry.container);
+    if (!entry.configured) {
+      this.configureLoadedScene();
+      entry.configured = true;
+    } else {
+      this.collectLevelContexts();
+      this.oceanEnvironment.switchLevel({
+        exterior: LEVELS[this.currentLevelId].exterior,
+        root: this.gltfRoot,
+      });
+      this.configureRenderPipeline();
+    }
+  }
+
+  prefetchNearbyPortalLevel(now = performance.now()) {
+    if (this.loading || !this.portals.length) return;
+    if (now - this.lastLevelPreloadCheckAt < 700) return;
+    this.lastLevelPreloadCheckAt = now;
+    if (!LEVELS[this.currentLevelId]?.exterior) {
+      this.preloadLevel("seafloor_world");
+      return;
+    }
+    const threshold = this.performanceProfile.tier === "low"
+      ? 70
+      : this.performanceProfile.tier === "balanced" ? 115 : 150;
+    let nearest = null;
+    for (const portal of this.portals) {
+      const targetLevelId = levelIdFromFile(portal.userData?.target_level);
+      if (!targetLevelId) continue;
+      const distance = portal.getWorldPosition(TEMP_A).distanceTo(this.player.position);
+      if (distance <= threshold && (!nearest || distance < nearest.distance)) {
+        nearest = { levelId: targetLevelId, distance };
+      }
+    }
+    if (!nearest) return;
+    const alreadyAvailable = Boolean(
+      (this.levelCache.get(nearest.levelId) && !this.levelCache.get(nearest.levelId).stale)
+      || this.levelLoadPromises.has(nearest.levelId)
+    );
+    if (nearest.levelId === this.lastPortalPreloadId && alreadyAvailable) return;
+    this.lastPortalPreloadId = nearest.levelId;
+    this.preloadLevel(nearest.levelId);
+  }
+
   async start() {
     try {
       this.setLoadingProgress(0.03, "Проверка манифеста экспедиции");
@@ -1030,20 +1221,6 @@ export class UnderwaterGame {
     }
   }
 
-  loadGltf(url) {
-    return new Promise((resolve, reject) => {
-      this.gltfLoader.load(
-        url,
-        resolve,
-        (event) => {
-          const ratio = event.total ? event.loaded / event.total : Math.min(0.95, event.loaded / 8_000_000);
-          this.setLoadingProgress(0.08 + ratio * 0.55, "Загрузка геометрии и структурных текстур");
-        },
-        reject,
-      );
-    });
-  }
-
   async loadLevel(levelId, spawnName = null, requestedPosition = null) {
     if (this.loading || !LEVELS[levelId]) return;
     this.loading = true;
@@ -1052,21 +1229,9 @@ export class UnderwaterGame {
     this.closeQuiz();
     this.editor.setActive(false);
     this.navEditor.setActive(false);
-    this.nav.toggleDebug(false);
     this.showLoading(LEVELS[levelId].title, "Подготовка герметичного перехода");
     this.setLoadingProgress(0.04, "Освобождение предыдущего сектора");
-
-    if (this.levelContainer) {
-      this.editor.attachLevel(new THREE.Group(), "__none__");
-      this.restoreDistanceCulling();
-      disposeTree(this.levelContainer);
-      this.levelContainer = null;
-      this.gltfRoot = null;
-      this.gameplayRoot = null;
-      this.staticLevelObjects = [];
-      this.distanceCullMeshes = [];
-      this.lightAnchors = [];
-    }
+    this.deactivateCurrentLevel();
     this.worldParts.clear();
     this.worldGas.clear();
     this.worldCorpses = [];
@@ -1074,16 +1239,16 @@ export class UnderwaterGame {
     this.zones = [];
 
     const level = LEVELS[levelId];
-    const gltf = await this.loadGltf(`./levels/${level.file}`);
-    this.levelContainer = new THREE.Group();
-    this.levelContainer.name = `ACTIVE_LEVEL__${levelId}`;
-    this.gltfRoot = gltf.scene;
-    this.gltfRoot.name ||= `GLTF__${levelId}`;
-    this.levelContainer.add(this.gltfRoot);
-    this.scene.add(this.levelContainer);
+    const hadReadyResource = Boolean(this.levelCache.get(levelId) && !this.levelCache.get(levelId).stale);
+    const entry = await this.loadLevelResource(levelId, (event) => {
+      const ratio = event.total ? event.loaded / event.total : Math.min(0.95, event.loaded / 8_000_000);
+      this.setLoadingProgress(0.08 + ratio * 0.55, "Загрузка геометрии и структурных текстур");
+    });
+    this.activeLevelEntry = entry;
+    entry.lastUsedAt = performance.now();
     this.currentLevelId = levelId;
+    this.activateCachedVisuals(entry);
     void this.questions.prefetch(levelId, this.questionRequestContext());
-    this.configureLoadedScene();
     this.editor.attachLevel(this.levelContainer, levelId);
 
     const spawnNode = this.findSpawn(spawnName);
@@ -1091,15 +1256,22 @@ export class UnderwaterGame {
       ?? spawnNode?.getWorldPosition(new THREE.Vector3())
       ?? this.defaultSpawnPosition();
     const navAnchors = [];
-    this.setLoadingProgress(0.67, "Извлечение walkable-поверхностей и препятствий");
-    try {
-      await this.nav.build(this.levelContainer, levelId, level.exterior, navAnchors);
-      this.navEditor.attachLevel(this.nav.debugRoot, `nav:${levelId}`);
-      this.nav.refreshEditableRegions();
-    } catch (error) {
-      console.error("Navmesh build failed", error);
-      this.toast(`Navmesh не построен: ${error.message}. Сбросьте правки F3/F4 для восстановления уровня.`, "danger", 7000);
+    if (entry.nav) {
+      this.nav = entry.nav;
+      this.setLoadingProgress(0.94, "Навигация сектора восстановлена из памяти");
+    } else {
+      this.nav = this.nav.levelId === null ? this.nav : this.createNavMesh();
+      this.setLoadingProgress(0.67, "Извлечение walkable-поверхностей и препятствий");
+      try {
+        await this.nav.build(this.levelContainer, levelId, level.exterior, navAnchors);
+        entry.nav = this.nav;
+      } catch (error) {
+        console.error("Navmesh build failed", error);
+        this.toast(`Navmesh не построен: ${error.message}. Сбросьте правки F3/F4 для восстановления уровня.`, "danger", 7000);
+      }
     }
+    this.navEditor.attachLevel(this.nav.debugRoot, `nav:${levelId}`);
+    this.nav.refreshEditableRegions();
     const safePosition = this.nav.cells.size
       ? this.nav.nearestPoint(intendedPosition, 35)
       : intendedPosition;
@@ -1118,7 +1290,10 @@ export class UnderwaterGame {
     this.resetCamera();
     this.setStaticLevelOptimization(true);
     this.prepareDistanceCulling();
-    await this.warmRenderPipeline();
+    if (!entry.pipelineWarmed) {
+      await this.warmRenderPipeline();
+      entry.pipelineWarmed = true;
+    }
     this.updateNavDebugPanel();
     this.updateLocationUi();
     this.updateHud();
@@ -1127,11 +1302,13 @@ export class UnderwaterGame {
       playerPosition: this.player.position.toArray(),
     });
     this.setLoadingProgress(1, "Сектор готов");
-    await new Promise((resolve) => setTimeout(resolve, 260));
     this.hideLoading();
     this.loading = false;
     document.documentElement.dataset.gameReady = "1";
+    document.documentElement.dataset.levelCache = hadReadyResource ? "hit" : "miss";
     this.checkContext();
+    this.prefetchNearbyPortalLevel();
+    this.trimLevelCache();
   }
 
   configureLoadedScene() {
@@ -1340,11 +1517,14 @@ export class UnderwaterGame {
       this.editor.setActive(opening);
       return;
     }
+    const typingTarget = event.target instanceof HTMLElement
+      && event.target.matches("input, textarea, select, [contenteditable='true']");
+    if (typingTarget) return;
     if (this.isEditorActive() || this.loading || this.dead) return;
 
-    if (["Digit1", "Digit2", "Digit3", "Numpad1", "Numpad2", "Numpad3"].includes(event.code)) {
+    if (["Digit1", "Digit2", "Digit3", "Digit4", "Numpad1", "Numpad2", "Numpad3", "Numpad4"].includes(event.code)) {
       const index = Number(event.code.at(-1)) - 1;
-      if (this.activeQuestion) this.answerQuestion(index);
+      if (this.activeQuestion && this.activeQuestionMode === "recognition") this.answerQuestion(index);
       return;
     }
     if (event.code === "KeyE") {
@@ -1400,12 +1580,10 @@ export class UnderwaterGame {
   }
 
   questionRequestContext() {
-    const level = LEVELS[this.currentLevelId];
-    return {
-      location: level?.shortTitle ?? level?.title ?? "Морское дно",
-      zone: this.ui?.["zone-title"]?.textContent ?? "",
-      objective: level?.description ?? "Исследование подводного сектора",
-    };
+    // Learning content is deliberately independent from the current scene.
+    // The level id is used only as a local reserve lookup hint and is never
+    // included in generation prompts.
+    return { levelId: this.currentLevelId };
   }
 
   async openQuiz() {
@@ -1413,13 +1591,14 @@ export class UnderwaterGame {
     document.exitPointerLock?.();
     const requestSequence = ++this.questionRequestSequence;
     const requestedLevel = this.currentLevelId;
+    const requestedSettings = getQuestionSettings();
     this.quizLocked = true;
     this.ui["move-direction"].textContent = `Разрешение движения: ${this.movementAllowance()} м · направление выбираете после ответа`;
     const cost = this.answerCost();
     this.ui["quiz-cost"].textContent = cost ? `−${cost} O₂` : "БЕЗ РАСХОДА НА БАЗЕ";
     this.ui["quiz-answers"].replaceChildren();
     this.ui["quiz-prompt"].textContent = "Подготовка задания…";
-    this.ui["quiz-context"].textContent = LEVELS[this.currentLevelId]?.shortTitle ?? "Экспедиция";
+    this.ui["quiz-context"].textContent = `${requestedSettings.level} · ${requestedSettings.lexicalTopic} · ${requestedSettings.grammarTopic}`;
     this.ui["quiz-panel"].classList.remove("hidden");
     document.documentElement.dataset.quizOpen = "1";
     this.updateMovementDataAttributes(false);
@@ -1445,9 +1624,25 @@ export class UnderwaterGame {
     }
 
     this.activeQuestion = question;
+    this.activeQuestionMode = requestedSettings.mode === "recall" ? "recall" : "recognition";
     this.quizLocked = false;
     this.ui["quiz-prompt"].textContent = question.prompt;
-    this.ui["quiz-context"].textContent = question.context;
+    const questionDisplay = document.createElement("p");
+    questionDisplay.className = "quiz-question-display";
+    questionDisplay.textContent = question.context;
+    const questionMaterial = [questionDisplay];
+    if (question.translation) {
+      const translation = document.createElement("p");
+      translation.className = "quiz-question-translation";
+      translation.textContent = `Русский перевод: ${question.translation}`;
+      questionMaterial.push(translation);
+    }
+    this.ui["quiz-context"].replaceChildren(...questionMaterial);
+    if (this.activeQuestionMode === "recall") {
+      this.renderRecallAnswerForm();
+      this.updateMovementDataAttributes(false);
+      return;
+    }
     this.activeQuestion.answers.forEach((answer, index) => {
       const button = document.createElement("button");
       button.className = "quiz-answer";
@@ -1462,12 +1657,127 @@ export class UnderwaterGame {
     this.updateMovementDataAttributes(false);
   }
 
+  renderRecallAnswerForm() {
+    const form = document.createElement("form");
+    form.className = "quiz-recall-form";
+    const label = document.createElement("label");
+    label.className = "quiz-recall-label";
+    label.htmlFor = "quiz-recall-answer";
+    label.textContent = "Введите ответ по-немецки · ä/ö/ü можно писать как ae/oe/ue";
+    const input = document.createElement("input");
+    input.id = "quiz-recall-answer";
+    input.className = "quiz-recall-input";
+    input.type = "text";
+    input.name = "answer";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.maxLength = 600;
+    input.required = true;
+    input.placeholder = "Ваш ответ по-немецки";
+    const button = document.createElement("button");
+    button.className = "quiz-recall-button";
+    button.type = "submit";
+    button.textContent = "Проверить";
+    const status = document.createElement("p");
+    status.className = "quiz-recall-status";
+    status.textContent = "Напишите ответ самостоятельно — вариантов ответа нет.";
+    const explanation = document.createElement("p");
+    explanation.className = "quiz-recall-explanation";
+    form.append(label, input, button, status, explanation);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.submitRecallAnswer(input.value, { form, input, button, status, explanation });
+    });
+    this.ui["quiz-answers"].append(form);
+    queueMicrotask(() => input.focus({ preventScroll: true }));
+  }
+
+  async submitRecallAnswer(rawAnswer, controls) {
+    const userAnswer = String(rawAnswer ?? "").trim();
+    if (!userAnswer || !this.activeQuestion || this.quizLocked) return;
+    const question = this.activeQuestion;
+    const requestSequence = this.questionRequestSequence;
+    const expectedAnswer = question.answers[question.correct];
+    const settings = getQuestionSettings();
+    this.requestGameplayPointerLock({ allowQuiz: true });
+    this.quizLocked = true;
+    controls.input.disabled = true;
+    controls.button.disabled = true;
+    controls.status.className = "quiz-recall-status";
+    controls.status.textContent = "Проверяем ответ…";
+    controls.explanation.textContent = "";
+
+    let result;
+    try {
+      const response = await fetch("/api/check-recall-answer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: question.prompt,
+          context: question.context,
+          translation: question.translation,
+          expectedAnswer,
+          userAnswer,
+          level: settings.level,
+          lexicalTopic: settings.lexicalTopic,
+          grammarTopic: settings.grammarTopic,
+        }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      result = await response.json();
+      if (typeof result?.correct !== "boolean") throw new Error("Invalid evaluation response");
+    } catch {
+      const correct = normalizeRecallAnswer(userAnswer) === normalizeRecallAnswer(expectedAnswer);
+      result = {
+        correct,
+        correctAnswer: expectedAnswer,
+        explanation: correct
+          ? "Ответ совпадает с эталоном."
+          : "Не удалось подтвердить другую формулировку. Сверьтесь с эталонным ответом.",
+      };
+    }
+
+    if (
+      requestSequence !== this.questionRequestSequence
+      || this.activeQuestion !== question
+      || this.dead
+    ) return;
+
+    const correct = Boolean(result.correct);
+    const exhausted = this.commitQuestionResult(correct, question);
+    controls.form.dataset.state = correct ? "correct" : "wrong";
+    controls.status.className = `quiz-recall-status ${correct ? "correct" : "wrong"}`;
+    controls.status.textContent = correct ? "Верно." : "Ответ неверен.";
+    if (correct) {
+      this.toast("Richtig — ответ принят.", "success", 2200);
+      setTimeout(() => {
+        if (this.activeQuestion !== question) return;
+        this.closeQuiz();
+        if (exhausted) this.die();
+        else this.grantMovement(this.movementAllowance());
+      }, 520);
+      return;
+    }
+
+    const correctAnswer = String(result.correctAnswer || expectedAnswer);
+    controls.explanation.textContent = `${result.explanation || "Проверьте немецкую форму."} Правильно: ${correctAnswer}`;
+    controls.button.disabled = false;
+    controls.button.type = "button";
+    controls.button.textContent = "Понятно";
+    controls.button.addEventListener("click", () => {
+      this.requestGameplayPointerLock({ allowQuiz: true });
+      this.closeQuiz();
+      if (exhausted) this.die();
+    }, { once: true });
+    this.toast("Неверно. Правильный ответ показан в задании.", "danger", 2600);
+  }
+
   answerCost() {
     return GAME_CONFIG.oxygen.answerCost;
   }
 
   answerQuestion(index) {
-    if (!this.activeQuestion || this.quizLocked) return;
+    if (!this.activeQuestion || this.quizLocked || this.activeQuestionMode !== "recognition") return;
     // This runs directly inside the answer button/number-key gesture, which
     // is the browser-approved moment to reacquire pointer lock.
     this.requestGameplayPointerLock({ allowQuiz: true });
@@ -1479,11 +1789,7 @@ export class UnderwaterGame {
       if (answerIndex === this.activeQuestion.correct) button.classList.add("correct");
       if (answerIndex === index && !correct) button.classList.add("wrong");
     });
-    const cost = this.answerCost();
-    if (cost) this.state.useOxygen(cost);
-    const exhausted = this.state.data.oxygen <= 0;
-    this.state.recordAnswer(correct);
-    this.updateHud();
+    const exhausted = this.commitQuestionResult(correct, this.activeQuestion);
 
     if (correct) {
       const allowance = this.movementAllowance();
@@ -1502,11 +1808,22 @@ export class UnderwaterGame {
     }
   }
 
+  commitQuestionResult(correct, question = this.activeQuestion) {
+    const cost = this.answerCost();
+    if (cost) this.state.useOxygen(cost);
+    this.state.recordAnswer(correct);
+    if (correct) this.questions.accept?.(question);
+    else this.questions.release?.(question);
+    this.updateHud();
+    return this.state.data.oxygen <= 0;
+  }
+
   closeQuiz() {
     this.questionRequestSequence += 1;
     this.ui?.["quiz-panel"]?.classList.add("hidden");
     if (this.ui?.["quiz-answers"]) this.ui["quiz-answers"].replaceChildren();
     this.activeQuestion = null;
+    this.activeQuestionMode = "recognition";
     this.pendingMove = null;
     this.quizLocked = false;
     document.documentElement.dataset.quizOpen = "0";
@@ -2279,6 +2596,7 @@ export class UnderwaterGame {
       this.updateHud();
       this.checkExteriorAutoPortal();
       this.checkContext();
+      this.prefetchNearbyPortalLevel(now);
     }
     document.documentElement.dataset.playerX = this.player.position.x.toFixed(3);
     document.documentElement.dataset.playerY = this.player.position.y.toFixed(3);

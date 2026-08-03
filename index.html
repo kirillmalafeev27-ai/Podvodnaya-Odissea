@@ -22,9 +22,9 @@
         <header class="entry-brand">
           <div class="entry-emblem" aria-hidden="true"><span>A</span></div>
           <div>
-            <span class="eyebrow">НЕМЕЦКИЙ · ПОДВОДНАЯ ЭКСПЕДИЦИЯ</span>
+            <span class="eyebrow">НЕМЕЦКИЙ ЯЗЫК · ПРАКТИКА</span>
             <h1 id="entry-title">ATEMZUG</h1>
-            <p>Под толщей воды немецкий становится вашим навигационным кодом. Каждый точный ответ открывает путь глубже, а запас кислорода неумолимо тает. Исследуйте живые рифы, отыщите пять потерянных модулей и вернитесь на базу до последнего вдоха.</p>
+            <p>Настройте практику немецкого: выберите уровень, лексическую и грамматическую темы. В режиме «Узнавание» выбирайте правильную немецкую форму из четырёх вариантов, а в режиме «Воспроизведение» вводите её самостоятельно без подсказки-ответа.</p>
           </div>
         </header>
 
@@ -32,30 +32,27 @@
           <section class="entry-setting">
             <div class="entry-setting-head">
               <span class="eyebrow">УРОВЕНЬ</span>
-              <small>Вопросы выбранного уровня и пройденных ступеней</small>
+              <small>Материал выбранного уровня сложности</small>
             </div>
             <div id="entry-levels" class="entry-segmented" role="group" aria-label="Уровень немецкого">
-              <button type="button" data-question-level="A1">A1</button>
-              <button type="button" data-question-level="A2">A2</button>
-              <button type="button" data-question-level="B1">B1</button>
-              <button type="button" data-question-level="B2">B2</button>
+              <button type="button" data-question-level="A1" aria-pressed="false">A1</button>
+              <button type="button" data-question-level="A2" aria-pressed="false">A2</button>
+              <button type="button" data-question-level="B1" aria-pressed="false">B1</button>
+              <button type="button" data-question-level="B2" aria-pressed="false">B2</button>
             </div>
           </section>
 
           <section class="entry-setting">
             <div class="entry-setting-head">
-              <span class="eyebrow">ФОРМАТ ЗАДАНИЙ</span>
-              <small>Выберите, на каких навыках строится погружение</small>
+              <span class="eyebrow">РЕЖИМ ПРАКТИКИ</span>
+              <small>Выбор из вариантов или самостоятельный ввод немецкого</small>
             </div>
-            <div id="entry-modes" class="entry-mode-grid" role="group" aria-label="Режим вопросов">
-              <button type="button" data-question-mode="expedition">
-                <b>Навигация</b><span>Направления, команды и станции</span>
+            <div id="entry-modes" class="entry-mode-grid" role="group" aria-label="Режим практики немецкого языка">
+              <button type="button" data-question-mode="recognition" aria-pressed="false">
+                <b>Узнавание</b><span>Выбрать правильную немецкую форму из четырёх вариантов</span>
               </button>
-              <button type="button" data-question-mode="mixed">
-                <b>Смешанный</b><span>Лексика, понимание команд и грамматика</span>
-              </button>
-              <button type="button" data-question-mode="grammar">
-                <b>Грамматика</b><span>Падежи, глаголы и порядок слов</span>
+              <button type="button" data-question-mode="recall" aria-pressed="false">
+                <b>Воспроизведение</b><span>По русской подсказке самостоятельно написать слово или фразу по-немецки</span>
               </button>
             </div>
           </section>
@@ -63,13 +60,13 @@
           <section class="entry-setting entry-topic-setting">
             <div class="entry-setting-head">
               <span class="eyebrow">УЧЕБНЫЙ ФОКУС</span>
-              <small>Лексика задаёт ситуации, грамматика — языковую конструкцию</small>
+              <small>Темы определяют только учебный материал вопросов</small>
             </div>
             <div class="entry-topic-grid">
               <label class="entry-topic-field" for="entry-lexical-topic">
                 <span class="entry-topic-label">
                   <b>Лексическая тема</b>
-                  <small>Словарь и контекст экспедиционных заданий</small>
+                  <small>Слова и выражения выбранной темы</small>
                 </span>
                 <span class="entry-select-shell">
                   <select id="entry-lexical-topic" name="lexical-topic" aria-describedby="entry-lexical-help"></select>
@@ -100,9 +97,9 @@
             <span><kbd>E</kbd> взаимодействовать</span>
           </div>
           <button id="entry-start" class="entry-start" type="button">
-            <span>НАЧАТЬ ПОГРУЖЕНИЕ</span><i aria-hidden="true">→</i>
+            <span>НАЧАТЬ ИГРУ</span><i aria-hidden="true">→</i>
           </button>
-          <small id="entry-save-status" class="entry-save-status">Новая экспедиция</small>
+          <small id="entry-save-status" class="entry-save-status" aria-live="polite">Новая игра</small>
         </footer>
       </div>
     </section>
@@ -147,12 +144,21 @@
 
       <section id="quiz-panel" class="glass hidden" aria-live="polite">
         <header>
-          <span class="eyebrow">ЯЗЫКОВОЙ МАНЁВР</span>
+          <span class="eyebrow">НЕМЕЦКИЙ · ПРАКТИКА</span>
           <span id="move-direction">Курс: вперёд</span>
         </header>
-        <h2 id="quiz-prompt">Выберите правильный ответ</h2>
-        <p id="quiz-context"></p>
-        <div id="quiz-answers"></div>
+        <div class="quiz-instruction">
+          <span class="quiz-section-label">Задание</span>
+          <h2 id="quiz-prompt">Выберите правильный ответ</h2>
+        </div>
+        <div class="quiz-material">
+          <span class="quiz-section-label">Фраза и перевод</span>
+          <div id="quiz-context"></div>
+        </div>
+        <div class="quiz-response">
+          <span class="quiz-section-label">Ваш ответ</span>
+          <div id="quiz-answers"></div>
+        </div>
         <footer>
           <span>Правильный ответ выдаёт запас пути · направление и остановку выбираете сами</span>
           <span id="quiz-cost">−2 O₂</span>
@@ -168,7 +174,7 @@
         <span><kbd>Мышь</kbd> смотреть</span>
         <span><kbd>Клик</kbd> захватить курсор</span>
         <span><kbd>WASD</kbd> запросить / расходовать путь</span>
-        <span><kbd>1–3</kbd> ответить</span>
+        <span><kbd>1–4</kbd> выбрать вариант</span>
         <span><kbd>E</kbd> предмет / выход</span>
         <span><kbd>Q</kbd> сонар</span>
         <span><kbd>F3</kbd> навмеш</span>

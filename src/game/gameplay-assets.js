@@ -27,21 +27,33 @@ export class GameplayAssetLibrary {
   constructor(gltfLoader) {
     this.gltfLoader = gltfLoader;
     this.root = null;
+    this.loadPromise = null;
   }
 
   load(url = "./levels/gameplay_assets.glb", onProgress = null) {
-    return new Promise((resolve, reject) => {
+    if (this.root) return Promise.resolve(this);
+    if (this.loadPromise) return this.loadPromise;
+    this.loadPromise = new Promise((resolve, reject) => {
       this.gltfLoader.load(
         url,
         (gltf) => {
-          this.root = findRequired(gltf.scene, "GAMEPLAY_ASSETS_ROOT");
-          this.validate();
-          resolve(this);
+          try {
+            this.root = findRequired(gltf.scene, "GAMEPLAY_ASSETS_ROOT");
+            this.validate();
+            resolve(this);
+          } catch (error) {
+            this.root = null;
+            reject(error);
+          }
         },
         onProgress ?? undefined,
         reject,
       );
     });
+    this.loadPromise.catch(() => {
+      this.loadPromise = null;
+    });
+    return this.loadPromise;
   }
 
   validate() {

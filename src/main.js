@@ -86,10 +86,10 @@ function renderSaveStatus() {
     if (!saved) return;
     const delivered = Array.isArray(saved.deliveredPartIds) ? saved.deliveredPartIds.length : 0;
     const deaths = Math.max(0, Number(saved.deaths) || 0);
-    startButton.querySelector("span").textContent = "ПРОДОЛЖИТЬ ЭКСПЕДИЦИЮ";
+    startButton.querySelector("span").textContent = "ПРОДОЛЖИТЬ ИГРУ";
     saveStatus.textContent = `Сохранение найдено · модулей ${delivered}/5 · погружений потеряно ${deaths}`;
   } catch {
-    saveStatus.textContent = "Новая экспедиция";
+    saveStatus.textContent = "Новая игра";
   }
 }
 
@@ -136,7 +136,9 @@ entry.addEventListener("change", (event) => {
 
 startButton.addEventListener("click", launch);
 function onEntryKeyDown(event) {
-  if (!entry.hidden && event.code === "Enter") launch();
+  const target = event.target;
+  const isInteractive = target instanceof Element && Boolean(target.closest("button, select, input, textarea, a[href]"));
+  if (!entry.hidden && event.code === "Enter" && !isInteractive && !event.repeat) launch();
 }
 window.addEventListener("keydown", onEntryKeyDown);
 

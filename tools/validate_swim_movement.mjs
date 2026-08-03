@@ -53,7 +53,7 @@ function editableBox(nav, {
 assert.equal(GAME_CONFIG.movement.exteriorDistance, 32, "exterior allowance must be twice the previous 16 m distance");
 assert.equal(GAME_CONFIG.movement.interiorDistance, 16, "interior allowance must remain 16 m");
 assert.equal("distance" in GAME_CONFIG.movement, false, "the obsolete automatic-move distance must not remain");
-assert.ok(GAME_CONFIG.movement.swimSpeed >= 6 && GAME_CONFIG.movement.swimSpeed <= 10, "manual swim speed must be fast but controllable");
+assert.ok(GAME_CONFIG.movement.swimSpeed >= 11 && GAME_CONFIG.movement.swimSpeed <= 13, "manual swim speed must use the faster cruising range");
 
 const openWater = makeNav();
 const start = new THREE.Vector3(0.1, GAME_CONFIG.movement.floorClearance, 0.1);

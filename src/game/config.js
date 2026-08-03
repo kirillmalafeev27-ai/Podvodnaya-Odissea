@@ -19,8 +19,10 @@ export const GAME_CONFIG = Object.freeze({
     // with WASD; stopping does not discard the unused part of the budget.
     interiorDistance: 16,
     exteriorDistance: 32,
-    swimSpeed: 8,
-    acceleration: 9.5,
+    // Faster cruising keeps the answer distance unchanged, but spends it in
+    // less real time. Acceleration rises with it so controls remain responsive.
+    swimSpeed: 12,
+    acceleration: 13,
     releaseDrag: 13,
     playerRadius: 0.72,
     bodyBottom: 0.6,

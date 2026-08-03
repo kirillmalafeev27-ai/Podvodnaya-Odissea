@@ -49,17 +49,24 @@ function Invoke-Git {
   $ErrorActionPreference = "Continue"
   try {
     if ($WorkingDirectory) {
-      $output = & git @gitCommon -C $WorkingDirectory @Arguments 2>&1
+      & git @gitCommon -C $WorkingDirectory @Arguments 2>&1 | ForEach-Object {
+        $line = $_.ToString()
+        $output += $line
+        Write-Host $line
+      }
     }
     else {
-      $output = & git @gitCommon @Arguments 2>&1
+      & git @gitCommon @Arguments 2>&1 | ForEach-Object {
+        $line = $_.ToString()
+        $output += $line
+        Write-Host $line
+      }
     }
     $exitCode = $LASTEXITCODE
   }
   finally {
     $ErrorActionPreference = $previousErrorPreference
   }
-  if ($output) { $output | ForEach-Object { Write-Host $_ } }
   if ($exitCode -ne 0) {
     throw "Git exited with code ${exitCode}: git $($Arguments -join ' ')"
   }

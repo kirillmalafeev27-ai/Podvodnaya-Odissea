@@ -93,8 +93,8 @@ assert.match(html, /data-question-level=["']A1["']/u);
 assert.match(html, /data-question-level=["']A2["']/u);
 assert.match(html, /data-question-level=["']B1["']/u);
 assert.match(html, /data-question-level=["']B2["']/u);
-assert.match(html, /data-question-mode=["']expedition["'][^>]*>[\s\S]{0,120}<b>Навигация<\/b>/u);
-assert.match(html, /data-question-mode=["']mixed["'][^>]*>[\s\S]{0,120}<b>Смешанный<\/b>/u);
-assert.match(html, /data-question-mode=["']grammar["'][^>]*>[\s\S]{0,120}<b>Грамматика<\/b>/u);
+assert.match(html, /data-question-mode=["']recognition["'][^>]*>[\s\S]{0,120}<b>Узнавание<\/b>/u);
+assert.match(html, /data-question-mode=["']recall["'][^>]*>[\s\S]{0,120}<b>Воспроизведение<\/b>/u);
+assert.doesNotMatch(html, /data-question-mode=["'](?:expedition|mixed|grammar|production)["']/u);
 
 console.log("Runtime copy audit passed: UI contains no internal generation terminology.");

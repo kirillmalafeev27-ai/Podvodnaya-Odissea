@@ -1,4 +1,4 @@
-const SETTINGS_KEY = "atemzug.learning.v2";
+const SETTINGS_KEY = "atemzug.learning.v3";
 const REQUEST_ENDPOINT = "/api/questions/generate";
 const DEFAULT_BATCH_SIZE = 8;
 const DEFAULT_LOW_WATER_MARK = 3;
@@ -8,9 +8,8 @@ const RECENT_LIMIT = 80;
 export const LANGUAGE_LEVELS = Object.freeze(["A1", "A2", "B1", "B2"]);
 
 export const QUESTION_MODES = Object.freeze([
-  { id: "expedition", label: "Экспедиция" },
-  { id: "mixed", label: "Смешанный" },
-  { id: "grammar", label: "Грамматика" },
+  { id: "recognition", label: "Узнавание" },
+  { id: "recall", label: "Воспроизведение" },
 ]);
 
 export const LEXICAL_TOPICS = Object.freeze([
@@ -121,7 +120,7 @@ export const GRAMMAR_TOPICS = Object.freeze([
 
 export const DEFAULT_QUESTION_SETTINGS = Object.freeze({
   level: "A2",
-  mode: "mixed",
+  mode: "recognition",
   lexicalTopic: "Alltag & Routinen",
   grammarTopic: "Präsens",
 });
@@ -201,33 +200,35 @@ export function questionFingerprint(question) {
 
 /**
  * Convert either the server contract or a compatible local entry into the
- * single shape consumed by the movement gate. Only three distinct choices are
+ * single shape consumed by both learning gates. Exactly four distinct choices are
  * accepted so malformed network data can never create an ambiguous answer.
  */
 export function normalizeQuestion(candidate, sequence = 0) {
   if (!candidate || typeof candidate !== "object") return null;
   const prompt = cleanText(candidate.prompt ?? candidate.text ?? candidate.q, 280);
-  const context = cleanText(candidate.context ?? candidate.topic, 180);
+  const context = cleanText(candidate.context ?? candidate.display ?? candidate.topic, 180);
+  const translation = cleanText(candidate.translation ?? candidate.russianTranslation, 240);
   const rawAnswers = candidate.answers ?? candidate.options ?? candidate.choices;
-  if (!prompt || !Array.isArray(rawAnswers) || rawAnswers.length !== 3) return null;
+  if (!prompt || !Array.isArray(rawAnswers) || rawAnswers.length !== 4) return null;
 
   const answers = rawAnswers.map((answer) => cleanText(answer, 160));
   if (answers.some((answer) => !answer)) return null;
-  if (new Set(answers.map((answer) => answer.toLocaleLowerCase("de-DE"))).size !== 3) return null;
+  if (new Set(answers.map((answer) => answer.toLocaleLowerCase("de-DE"))).size !== 4) return null;
 
   let correct = candidate.correct;
   if (!Number.isInteger(correct)) correct = candidate.correctIndex;
   if (!Number.isInteger(correct) && typeof candidate.answer === "string") {
     correct = answers.findIndex((answer) => answer === cleanText(candidate.answer, 160));
   }
-  if (!Number.isInteger(correct) || correct < 0 || correct > 2) return null;
+  if (!Number.isInteger(correct) || correct < 0 || correct > 3) return null;
 
   const identity = questionFingerprint({ prompt, answers });
   const id = cleanText(candidate.id, 100) || `question-${hashText(identity)}-${sequence}`;
   return {
     id,
     prompt,
-    context: context || "Учебный терминал экспедиции",
+    context: context || "Немецкий язык",
+    translation: translation || undefined,
     answers,
     correct,
     level: LANGUAGE_LEVELS.includes(candidate.level) ? candidate.level : undefined,
@@ -260,20 +261,11 @@ function shuffleAnswers(question, rng) {
 
 function normalizeContext(context = {}, settings = getQuestionSettings()) {
   const levelId = cleanText(context.levelId ?? context.scene ?? context.id, 80) || "seafloor_world";
-  const location = cleanText(context.location, 120) || "морское дно";
-  const zone = cleanText(context.zone, 120);
-  const objective = cleanText(context.objective, 180);
-  const topic = cleanText(context.topic, 120)
-    || (settings.mode === "grammar" ? "Немецкая грамматика в подводной экспедиции" : location);
-  const details = [
-    `Локация: ${location}`,
-    zone ? `Сектор: ${zone}` : "",
-    objective ? `Задача: ${objective}` : "",
-    settings.mode === "grammar"
-      ? "Задание по немецкой грамматике в ситуации подводной экспедиции"
-      : "Команды, предметы и ситуации подводной экспедиции",
-  ].filter(Boolean).join(". ");
-  return { levelId, location, zone, objective, topic, details };
+  // World state is deliberately not passed into the learning generator. The
+  // quiz is a standalone German exercise, not a narration of current gameplay.
+  const topic = `${settings.lexicalTopic} · ${settings.grammarTopic}`;
+  const details = `Немецкий язык, уровень ${settings.level}. Лексическая тема: ${settings.lexicalTopic}. Грамматическая тема: ${settings.grammarTopic}.`;
+  return { levelId, location: "", zone: "", objective: "", topic, details };
 }
 
 /**
@@ -309,14 +301,10 @@ export class QuestionStream {
   }
 
   keyFor(context, settings) {
-    const grammarKey = settings.mode === "expedition" ? "" : settings.grammarTopic;
     return [
       settings.level,
-      settings.mode,
       settings.lexicalTopic,
-      grammarKey,
-      context.levelId,
-      context.zone,
+      settings.grammarTopic,
     ].join("|");
   }
 
@@ -368,6 +356,25 @@ export class QuestionStream {
     return this.fill(context, settings);
   }
 
+  // Shared-pool lifecycle: a correct answer consumes the question,
+  // while a wrong recall answer puts the same exercise back into the shared
+  // pool so it can be attempted again later.
+  accept(question) {
+    return Boolean(normalizeQuestion(question));
+  }
+
+  release(question) {
+    const normalized = normalizeQuestion(question);
+    if (!normalized || !this.activeKey) return false;
+    const queue = this.queues.get(this.activeKey) ?? [];
+    const fingerprint = questionFingerprint(normalized);
+    if (!queue.some((entry) => questionFingerprint(entry) === fingerprint)) {
+      queue.push(normalized);
+      this.queues.set(this.activeKey, queue);
+    }
+    return true;
+  }
+
   fill(context, settings) {
     if (typeof this.request !== "function") return Promise.resolve([]);
     const key = this.keyFor(context, settings);
@@ -383,12 +390,13 @@ export class QuestionStream {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           level: settings.level,
+          // Recognition and recall deliberately share one generated pool.
+          // The client decides whether choices are shown or hidden.
           mode: settings.mode,
-          topic: settings.mode === "grammar" ? settings.grammarTopic : settings.lexicalTopic,
+          topic: settings.lexicalTopic,
           lexicalTopic: settings.lexicalTopic,
           grammarTopic: settings.grammarTopic,
-          isWortstellung: settings.mode !== "expedition"
-            && /wortstellung/iu.test(settings.grammarTopic),
+          isWortstellung: /wortstellung/iu.test(settings.grammarTopic),
           count: this.batchSize,
           context: context.details,
           exclude: this.recent.map((entry) => entry.prompt).slice(-60),
