@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: podvodnaya-odissea
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --no-audit --no-fund && npm run build
+    startCommand: npm run start:render
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit

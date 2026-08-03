@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Подводная Одиссея — экспедиционная игра для изучения немецкого языка."
+    />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/styles.css" />
+    <link rel="stylesheet" href="./src/entry.css" />
+    <link rel="stylesheet" href="./src/mobile.css" />
+    <title>Подводная Одиссея</title>
+  </head>
+  <body>
+    <section id="entry-screen" class="entry-screen" aria-labelledby="entry-title">
+      <div class="entry-water" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+      <div class="entry-card">
+        <header class="entry-brand">
+          <div class="entry-emblem" aria-hidden="true"><span>A</span></div>
+          <div>
+            <span class="eyebrow">НЕМЕЦКИЙ · ПОДВОДНАЯ ЭКСПЕДИЦИЯ</span>
+            <h1 id="entry-title">ATEMZUG</h1>
+            <p>Под толщей воды немецкий становится вашим навигационным кодом. Каждый точный ответ открывает путь глубже, а запас кислорода неумолимо тает. Исследуйте живые рифы, отыщите пять потерянных модулей и вернитесь на базу до последнего вдоха.</p>
+          </div>
+        </header>
+
+        <div class="entry-learning" aria-label="Настройки немецкого языка">
+          <section class="entry-setting">
+            <div class="entry-setting-head">
+              <span class="eyebrow">УРОВЕНЬ</span>
+              <small>Вопросы выбранного уровня и пройденных ступеней</small>
+            </div>
+            <div id="entry-levels" class="entry-segmented" role="group" aria-label="Уровень немецкого">
+              <button type="button" data-question-level="A1">A1</button>
+              <button type="button" data-question-level="A2">A2</button>
+              <button type="button" data-question-level="B1">B1</button>
+              <button type="button" data-question-level="B2">B2</button>
+            </div>
+          </section>
+
+          <section class="entry-setting">
+            <div class="entry-setting-head">
+              <span class="eyebrow">ФОРМАТ ЗАДАНИЙ</span>
+              <small>Выберите, на каких навыках строится погружение</small>
+            </div>
+            <div id="entry-modes" class="entry-mode-grid" role="group" aria-label="Режим вопросов">
+              <button type="button" data-question-mode="expedition">
+                <b>Навигация</b><span>Направления, команды и станции</span>
+              </button>
+              <button type="button" data-question-mode="mixed">
+                <b>Смешанный</b><span>Лексика, понимание команд и грамматика</span>
+              </button>
+              <button type="button" data-question-mode="grammar">
+                <b>Грамматика</b><span>Падежи, глаголы и порядок слов</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="entry-setting entry-topic-setting">
+            <div class="entry-setting-head">
+              <span class="eyebrow">УЧЕБНЫЙ ФОКУС</span>
+              <small>Лексика задаёт ситуации, грамматика — языковую конструкцию</small>
+            </div>
+            <div class="entry-topic-grid">
+              <label class="entry-topic-field" for="entry-lexical-topic">
+                <span class="entry-topic-label">
+                  <b>Лексическая тема</b>
+                  <small>Словарь и контекст экспедиционных заданий</small>
+                </span>
+                <span class="entry-select-shell">
+                  <select id="entry-lexical-topic" name="lexical-topic" aria-describedby="entry-lexical-help"></select>
+                  <i aria-hidden="true"></i>
+                </span>
+                <span id="entry-lexical-help" class="sr-only">Выберите жизненную тему для немецкой лексики</span>
+              </label>
+
+              <label class="entry-topic-field" for="entry-grammar-topic">
+                <span class="entry-topic-label">
+                  <b>Грамматическая тема</b>
+                  <small>Правило, которое будет закрепляться в ответах</small>
+                </span>
+                <span class="entry-select-shell">
+                  <select id="entry-grammar-topic" name="grammar-topic" aria-describedby="entry-grammar-help"></select>
+                  <i aria-hidden="true"></i>
+                </span>
+                <span id="entry-grammar-help" class="sr-only">Выберите грамматическую конструкцию немецкого языка</span>
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <footer class="entry-footer">
+          <div class="entry-controls">
+            <span><kbd>WASD</kbd> плыть после ответа</span>
+            <span><kbd>Мышь</kbd> выбрать курс</span>
+            <span><kbd>E</kbd> взаимодействовать</span>
+          </div>
+          <button id="entry-start" class="entry-start" type="button">
+            <span>НАЧАТЬ ПОГРУЖЕНИЕ</span><i aria-hidden="true">→</i>
+          </button>
+          <small id="entry-save-status" class="entry-save-status">Новая экспедиция</small>
+        </footer>
+      </div>
+    </section>
+
+    <canvas id="game-canvas" aria-label="Игровой мир"></canvas>
+
+    <main id="hud">
+      <header class="topbar glass">
+        <section class="location-block">
+          <span class="eyebrow">ЭКСПЕДИЦИЯ · ATEMZUG</span>
+          <strong id="location-title">Загрузка морского дна…</strong>
+          <span id="zone-title">Синхронизация навигации</span>
+        </section>
+
+        <section class="oxygen-block" aria-label="Запас кислорода">
+          <div class="oxygen-heading">
+            <span>O₂</span>
+            <strong id="oxygen-value">100%</strong>
+          </div>
+          <div class="oxygen-track">
+            <div id="oxygen-fill"></div>
+            <div id="oxygen-warning"></div>
+          </div>
+          <small id="oxygen-status">Баллоны герметичны</small>
+        </section>
+
+        <section class="mission-block">
+          <span class="eyebrow">КОРПУС ЭКСПЕДИЦИОННОГО КОРАБЛЯ</span>
+          <div class="parts-line">
+            <strong id="parts-count">0 / 5</strong>
+            <div id="part-dots" aria-label="Собранные запчасти"></div>
+          </div>
+          <span id="carried-part">Грузовой захват свободен</span>
+        </section>
+      </header>
+
+      <aside id="objective-card" class="glass">
+        <span class="eyebrow">ТЕКУЩАЯ ЗАДАЧА</span>
+        <strong id="objective-title">Найти пять модулей</strong>
+        <p id="objective-text">Их координаты неизвестны. Возвращайте найденное на главную базу.</p>
+      </aside>
+
+      <section id="quiz-panel" class="glass hidden" aria-live="polite">
+        <header>
+          <span class="eyebrow">ЯЗЫКОВОЙ МАНЁВР</span>
+          <span id="move-direction">Курс: вперёд</span>
+        </header>
+        <h2 id="quiz-prompt">Выберите правильный ответ</h2>
+        <p id="quiz-context"></p>
+        <div id="quiz-answers"></div>
+        <footer>
+          <span>Правильный ответ выдаёт запас пути · направление и остановку выбираете сами</span>
+          <span id="quiz-cost">−2 O₂</span>
+        </footer>
+      </section>
+
+      <button type="button" id="interaction-hint" class="glass hidden" aria-label="Взаимодействовать">
+        <kbd>E</kbd>
+        <span id="interaction-text">Взаимодействовать</span>
+      </button>
+
+      <section id="controls-hint" class="glass">
+        <span><kbd>Мышь</kbd> смотреть</span>
+        <span><kbd>Клик</kbd> захватить курсор</span>
+        <span><kbd>WASD</kbd> запросить / расходовать путь</span>
+        <span><kbd>1–3</kbd> ответить</span>
+        <span><kbd>E</kbd> предмет / выход</span>
+        <span><kbd>Q</kbd> сонар</span>
+        <span><kbd>F3</kbd> навмеш</span>
+        <span><kbd>F4</kbd> редактор мешей</span>
+      </section>
+
+      <section id="mobile-controls" aria-label="Сенсорное управление">
+        <div class="mobile-dpad" aria-label="Направление движения">
+          <button type="button" class="mobile-move move-forward" data-move-code="KeyW" aria-label="Плыть вперёд">▲</button>
+          <button type="button" class="mobile-move move-left" data-move-code="KeyA" aria-label="Плыть влево">◀</button>
+          <button type="button" class="mobile-move move-back" data-move-code="KeyS" aria-label="Плыть назад">▼</button>
+          <button type="button" class="mobile-move move-right" data-move-code="KeyD" aria-label="Плыть вправо">▶</button>
+        </div>
+        <button type="button" class="mobile-look" data-look-pad aria-label="Проведите пальцем, чтобы осмотреться">
+          <i aria-hidden="true"></i><span>ОБЗОР</span>
+        </button>
+        <div class="mobile-actions" aria-label="Действия">
+          <button type="button" data-mobile-sonar aria-label="Использовать сонар"><b>Q</b><span>Сонар</span></button>
+          <button type="button" data-mobile-interact aria-label="Взаимодействовать" disabled><b>E</b><span>Нет действия</span></button>
+        </div>
+      </section>
+
+      <section id="nav-debug-panel" class="debug-panel editor-panel nav-editor-panel hidden">
+        <header>
+          <div>
+            <span class="eyebrow">F3 · NAVMESH EDITOR</span>
+            <strong>Навигационная поверхность</strong>
+          </div>
+          <button id="nav-editor-close" title="Закрыть">×</button>
+        </header>
+        <dl>
+          <div><dt>Уровень</dt><dd id="nav-level">—</dd></div>
+          <div><dt>Проходимые ячейки</dt><dd id="nav-cells">0</dd></div>
+          <div><dt>Коллайдеры</dt><dd id="nav-obstacles">0</dd></div>
+          <div><dt>Размер ячейки</dt><dd id="nav-cell-size">—</dd></div>
+          <div><dt>Разрешение за ответ</dt><dd id="nav-move-distance">32 м / 16 м</dd></div>
+          <div><dt>Осталось пройти</dt><dd id="nav-move-remaining">0 м</dd></div>
+          <div><dt>Последний вектор XYZ</dt><dd id="nav-last-vector">—</dd></div>
+        </dl>
+        <div class="editor-selection">
+          <span>Выбранный navmesh / коллайдер</span>
+          <strong id="nav-editor-name">Щёлкните по зелёной поверхности или красному коллайдеру</strong>
+          <code id="nav-editor-path">—</code>
+        </div>
+        <div class="editor-modes">
+          <button id="nav-editor-translate" class="active"><kbd>G</kbd> Положение</button>
+          <button id="nav-editor-rotate"><kbd>R</kbd> Вращение</button>
+          <button id="nav-editor-scale"><kbd>S</kbd> Размер</button>
+        </div>
+        <div class="editor-actions">
+          <button id="nav-editor-duplicate">Ctrl+D · дублировать</button>
+          <button id="nav-editor-delete" class="danger">Delete · удалить</button>
+          <button id="nav-editor-undo">Ctrl+Z · отменить</button>
+          <button id="nav-editor-save">Сохранить navmesh</button>
+          <button id="nav-editor-export">Экспорт JSON</button>
+          <button id="nav-editor-reset">Сбросить правки</button>
+        </div>
+        <p>Зелёный — редактируемая проходимая поверхность. Красный — коллайдеры. Трансформации, копии и удаления непосредственно влияют на плавание.</p>
+      </section>
+
+      <section id="mesh-editor" class="editor-panel hidden">
+        <header>
+          <div>
+            <span class="eyebrow">F4 · RUNTIME MESH TOOL</span>
+            <strong>Редактор сцены</strong>
+          </div>
+          <button id="editor-close" title="Закрыть">×</button>
+        </header>
+        <div class="editor-selection">
+          <span>Выбранный меш</span>
+          <strong id="editor-name">Щёлкните по объекту</strong>
+          <code id="editor-path">—</code>
+        </div>
+        <div class="editor-modes">
+          <button id="editor-translate" class="active"><kbd>G</kbd> Перемещение</button>
+          <button id="editor-rotate"><kbd>R</kbd> Вращение</button>
+          <button id="editor-scale"><kbd>S</kbd> Масштаб</button>
+        </div>
+        <div class="editor-actions">
+          <button id="editor-duplicate">Ctrl+D · дублировать</button>
+          <button id="editor-delete" class="danger">Delete · удалить</button>
+          <button id="editor-undo">Ctrl+Z · отменить</button>
+          <button id="editor-save">Сохранить уровень</button>
+          <button id="editor-export">Экспорт JSON</button>
+          <button id="editor-reset">Сбросить правки</button>
+        </div>
+        <p>Можно выбирать, двигать, вращать, масштабировать, дублировать и удалять меши. Изменения сохраняются отдельно для каждого уровня и экспортируются в JSON.</p>
+      </section>
+
+      <section id="movement-budget-card" class="movement-budget glass" aria-live="polite">
+        <span class="eyebrow">РАЗРЕШЁННЫЙ ПУТЬ</span>
+        <div><strong id="movement-budget-value">0,0 из 16 м</strong><small id="movement-budget-status">Нажмите W, A, S или D, чтобы двигаться. Доступная дистанция ограничена.</small></div>
+        <div class="movement-budget-track"><i id="movement-budget-fill"></i></div>
+      </section>
+
+      <div id="toast-stack" aria-live="polite"></div>
+    </main>
+
+    <section id="loading-screen">
+      <div class="loading-rings" aria-hidden="true"><i></i><i></i><i></i></div>
+      <span class="eyebrow">ГЕРМЕТИЧНЫЙ ПЕРЕХОД</span>
+      <h1 id="loading-title">Подводная Одиссея</h1>
+      <p id="loading-text">Загрузка экспедиционного сектора…</p>
+      <div class="loading-track"><div id="loading-fill"></div></div>
+      <strong id="loading-percent">0%</strong>
+    </section>
+
+    <section id="death-screen" class="modal hidden">
+      <div class="modal-card">
+        <span class="eyebrow danger-text">КИСЛОРОД ИСЧЕРПАН</span>
+        <h1>Связь с водолазом потеряна</h1>
+        <p>Тело продолжит дрейфовать на месте гибели. Переносимая запчасть осталась рядом и не пропадёт.</p>
+        <button id="respawn-button">Вернуться на базу</button>
+      </div>
+    </section>
+
+    <section id="victory-screen" class="modal hidden">
+      <div class="modal-card victory">
+        <span class="eyebrow">ЭКСПЕДИЦИОННЫЙ КОРАБЛЬ ГОТОВ</span>
+        <h1>Пять модулей установлены</h1>
+        <p>Немецкие команды провели вас через весь подводный сектор. Корабль готов к следующей экспедиции.</p>
+        <button id="continue-button">Продолжить исследование</button>
+        <button id="new-game-button" class="secondary">Начать новую экспедицию</button>
+      </div>
+    </section>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.js",
+          "three/addons/": "./vendor/addons/"
+        }
+      }
+    </script>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

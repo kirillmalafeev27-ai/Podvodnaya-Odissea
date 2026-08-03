@@ -1,0 +1,30 @@
+{
+  "name": "podvodnaya-odissea",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.18.0 <21.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "start:render": "node server.js --root dist --host 0.0.0.0",
+    "dev": "node server.js",
+    "build": "node tools/build_web.mjs",
+    "preview": "node server.js --root dist --port 4173",
+    "check": "node --check server.js && node --check src/server/question-generation.js && node --check src/main.js && node --check src/game/config.js && node --check src/game/device-profile.js && node --check src/game/mobile-controls.js && node --check src/game/question-engine.js && node --check src/game/questions.js && node --check src/game/state.js && node --check src/game/navmesh.js && node --check src/game/runtime-editor.js && node --check src/game/gameplay-assets.js && node --check src/game/ocean-environment.js && node --check src/game/game.js && node --check tools/validate_fps_delivery.mjs && node --check tools/validate_swim_movement.mjs && node --check tools/audit_gameplay_balance.mjs && node --check tools/validate_terrain_relief.mjs && node --check tools/validate_visual_target.mjs && node --check tools/validate_question_stream.mjs && node --check tools/validate_question_generation.mjs && node --check tools/validate_death_recovery.mjs && node --check tools/validate_device_profile.mjs && node --check tools/validate_mobile_delivery.mjs && node --check tools/validate_runtime_copy.mjs && node --check tools/validate_render_deployment.mjs",
+    "validate:interiors": "node tools/validate_interior_requirements.mjs",
+    "validate:fps": "node tools/validate_fps_delivery.mjs",
+    "validate:terrain": "node tools/validate_terrain_relief.mjs",
+    "validate:visual": "node tools/validate_visual_target.mjs",
+    "validate:balance": "node tools/audit_gameplay_balance.mjs",
+    "validate:movement": "node tools/validate_swim_movement.mjs",
+    "validate:questions": "node tools/validate_question_stream.mjs && node tools/validate_question_generation.mjs",
+    "validate:generation": "node tools/validate_question_generation.mjs",
+    "validate:death": "node tools/validate_death_recovery.mjs",
+    "validate:device": "node tools/validate_device_profile.mjs",
+    "validate:mobile": "node tools/validate_mobile_delivery.mjs",
+    "validate:copy": "node tools/validate_runtime_copy.mjs",
+    "validate:render": "node tools/validate_render_deployment.mjs"
+  }
+}

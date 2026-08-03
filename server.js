@@ -1,0 +1,334 @@
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import { extname, isAbsolute, join, normalize, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  QuestionRequestError,
+  createQuestionGenerationService,
+} from "./src/server/question-generation.js";
+
+const projectRoot = fileURLToPath(new URL(".", import.meta.url));
+const JSON_LIMIT = 32 * 1024;
+const GENERATION_PATHS = new Set(["/api/questions/generate", "/api/generate-questions"]);
+const STATUS_PATHS = new Set(["/api/questions/status", "/api/quiz/status"]);
+const HEALTH_PATH = "/healthz";
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".glb": "model/gltf-binary",
+  ".wasm": "application/wasm",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".hdr": "image/vnd.radiance",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".svg": "image/svg+xml",
+};
+
+function commonHeaders() {
+  return {
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Embedder-Policy": "require-corp",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "X-Content-Type-Options": "nosniff",
+  };
+}
+
+function sendJson(response, status, value) {
+  if (response.writableEnded) return;
+  const body = JSON.stringify(value);
+  response.writeHead(status, {
+    ...commonHeaders(),
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    "Cache-Control": "no-store",
+  });
+  response.end(body);
+}
+
+function safeFilePath(requestUrl, servingRoot) {
+  let pathname;
+  try {
+    pathname = decodeURIComponent(new URL(requestUrl, "http://localhost").pathname);
+  } catch {
+    return null;
+  }
+  const candidate = normalize(join(servingRoot, pathname));
+  const initialRelation = relative(servingRoot, candidate);
+  if (initialRelation.startsWith("..") || isAbsolute(initialRelation)) return null;
+  const initialPublicPath = initialRelation.replace(/\\/gu, "/").toLowerCase();
+  if (
+    initialPublicPath.startsWith("src/server/")
+    || initialPublicPath.split("/").some((segment) => segment.startsWith("."))
+  ) return null;
+
+  let filePath = candidate;
+  if (existsSync(filePath) && statSync(filePath).isDirectory()) filePath = join(filePath, "index.html");
+  if (!existsSync(filePath) && !extname(filePath) && !pathname.startsWith("/api/")) {
+    filePath = join(servingRoot, "index.html");
+  }
+  const finalRelation = relative(servingRoot, filePath);
+  if (finalRelation.startsWith("..") || isAbsolute(finalRelation)) return null;
+  const publicPath = finalRelation.replace(/\\/gu, "/").toLowerCase();
+  const publicFile = publicPath === "index.html"
+    || publicPath.startsWith("src/")
+    || publicPath.startsWith("vendor/")
+    || publicPath.startsWith("levels/")
+    || publicPath.startsWith("assets/");
+  const privateFile = publicPath.startsWith("src/server/")
+    || publicPath.split("/").some((segment) => segment.startsWith("."));
+  if (!publicFile || privateFile) return null;
+  return filePath;
+}
+
+function readJsonBody(request) {
+  return new Promise((resolveBody, rejectBody) => {
+    let raw = "";
+    let size = 0;
+    let exceeded = false;
+    request.setEncoding("utf8");
+    request.on("data", (chunk) => {
+      size += Buffer.byteLength(chunk);
+      if (size > JSON_LIMIT) {
+        exceeded = true;
+        raw = "";
+        return;
+      }
+      if (!exceeded) raw += chunk;
+    });
+    request.on("end", () => {
+      if (exceeded) {
+        rejectBody(new QuestionRequestError("Request body is too large", 413));
+        return;
+      }
+      if (!raw.trim()) {
+        resolveBody({});
+        return;
+      }
+      try {
+        resolveBody(JSON.parse(raw));
+      } catch {
+        rejectBody(new QuestionRequestError("Invalid JSON", 400));
+      }
+    });
+    request.on("error", rejectBody);
+  });
+}
+
+function requestIsSameOrigin(request) {
+  if (String(request.headers["sec-fetch-site"] || "").toLowerCase() === "cross-site") return false;
+  const origin = request.headers.origin;
+  if (!origin) return true;
+  try {
+    const parsed = new URL(origin);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:")
+      && parsed.host === request.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+function normalizedHostname(value) {
+  try {
+    const source = String(value || "").trim();
+    if (!source) return "";
+    const parsed = new URL(source.includes("://") ? source : `http://${source}`);
+    return parsed.hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function allowedHostnamesFromEnvironment(environment = process.env) {
+  const allowed = new Set(["localhost", "127.0.0.1", "[::1]"]);
+  const candidates = [
+    environment.RENDER_EXTERNAL_HOSTNAME,
+    ...(String(environment.APP_ALLOWED_HOSTS || "").split(",")),
+  ];
+  for (const candidate of candidates) {
+    const hostname = normalizedHostname(candidate);
+    if (hostname) allowed.add(hostname);
+  }
+  return allowed;
+}
+
+function requestHostIsAllowed(request, allowedHostnames) {
+  const hostname = normalizedHostname(request.headers.host);
+  return Boolean(hostname && allowedHostnames.has(hostname));
+}
+
+function sendHealth(response, method) {
+  const body = JSON.stringify({ ok: true });
+  response.writeHead(200, {
+    ...commonHeaders(),
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    "Cache-Control": "no-store",
+  });
+  response.end(method === "HEAD" ? undefined : body);
+}
+
+function createRateLimiter({ maximum = 30, windowMs = 60_000 } = {}) {
+  const clients = new Map();
+  return (request) => {
+    const now = Date.now();
+    const address = request.socket.remoteAddress || "local";
+    const current = clients.get(address);
+    const entry = !current || now - current.startedAt >= windowMs
+      ? { startedAt: now, count: 0 }
+      : current;
+    entry.count += 1;
+    clients.set(address, entry);
+    if (clients.size > 512) {
+      for (const [key, value] of clients) {
+        if (now - value.startedAt >= windowMs) clients.delete(key);
+      }
+    }
+    return entry.count <= maximum;
+  };
+}
+
+async function dispatchQuestionApi(request, response, pathname, questionService, acceptGeneration) {
+  if (STATUS_PATHS.has(pathname)) {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      sendJson(response, 405, { ready: false });
+      return true;
+    }
+    const status = questionService.status();
+    sendJson(response, 200, { ready: Boolean(status.ready) });
+    return true;
+  }
+
+  if (!GENERATION_PATHS.has(pathname)) return false;
+  if (request.method !== "POST") {
+    sendJson(response, 405, { questions: [] });
+    return true;
+  }
+  if (!requestIsSameOrigin(request)) {
+    sendJson(response, 403, { questions: [] });
+    return true;
+  }
+  if (!String(request.headers["content-type"] || "").toLowerCase().startsWith("application/json")) {
+    sendJson(response, 415, { questions: [] });
+    return true;
+  }
+  const contentLength = Number(request.headers["content-length"] || 0);
+  if (Number.isFinite(contentLength) && contentLength > JSON_LIMIT) {
+    request.resume();
+    sendJson(response, 413, { questions: [] });
+    return true;
+  }
+  if (!acceptGeneration(request)) {
+    sendJson(response, 429, { questions: [] });
+    return true;
+  }
+
+  try {
+    const input = await readJsonBody(request);
+    const questions = await questionService.generate(input);
+    sendJson(response, 200, { questions });
+  } catch (error) {
+    const status = error instanceof QuestionRequestError ? error.statusCode : 200;
+    sendJson(response, status, { questions: [] });
+  }
+  return true;
+}
+
+export function createApplicationServer({
+  servingRoot = projectRoot,
+  questionService = createQuestionGenerationService(),
+  environment = process.env,
+} = {}) {
+  const root = resolve(servingRoot);
+  const acceptGeneration = createRateLimiter();
+  const allowedHostnames = allowedHostnamesFromEnvironment(environment);
+
+  const applicationServer = createServer(async (request, response) => {
+    let pathname = "/";
+    try {
+      pathname = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`).pathname;
+    } catch {
+      sendJson(response, 400, { questions: [] });
+      return;
+    }
+
+    if (!requestHostIsAllowed(request, allowedHostnames)) {
+      if (pathname.startsWith("/api/")) sendJson(response, 403, { questions: [] });
+      else {
+        response.writeHead(403, { ...commonHeaders(), "Content-Type": "text/plain; charset=utf-8" });
+        response.end("Forbidden");
+      }
+      return;
+    }
+
+    if (pathname === HEALTH_PATH) {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        response.writeHead(405, { ...commonHeaders(), Allow: "GET, HEAD" });
+        response.end("Method not allowed");
+        return;
+      }
+      sendHealth(response, request.method);
+      return;
+    }
+
+    if (await dispatchQuestionApi(request, response, pathname, questionService, acceptGeneration)) return;
+
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      response.writeHead(405, { ...commonHeaders(), Allow: "GET, HEAD" });
+      response.end("Method not allowed");
+      return;
+    }
+
+    const filePath = safeFilePath(request.url || "/", root);
+    if (!filePath || !existsSync(filePath) || !statSync(filePath).isFile()) {
+      response.writeHead(404, {
+        ...commonHeaders(),
+        "Content-Type": "text/plain; charset=utf-8",
+      });
+      response.end("Not found");
+      return;
+    }
+
+    response.writeHead(200, {
+      ...commonHeaders(),
+      "Content-Type": MIME[extname(filePath).toLowerCase()] || "application/octet-stream",
+      "Cache-Control": filePath.endsWith(".glb") ? "public, max-age=3600" : "no-cache",
+    });
+    if (request.method === "HEAD") {
+      response.end();
+      return;
+    }
+    const stream = createReadStream(filePath);
+    stream.on("error", () => {
+      if (!response.writableEnded) response.destroy();
+    });
+    stream.pipe(response);
+  });
+  applicationServer.headersTimeout = 10_000;
+  applicationServer.requestTimeout = 20_000;
+  applicationServer.keepAliveTimeout = 5_000;
+  return applicationServer;
+}
+
+function argumentValue(args, name, fallback) {
+  const index = args.indexOf(name);
+  return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
+}
+
+const isMainModule = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isMainModule) {
+  const args = process.argv.slice(2);
+  const servingRoot = resolve(projectRoot, argumentValue(args, "--root", "."));
+  const port = Number(argumentValue(args, "--port", process.env.PORT || 5173));
+  const defaultHost = process.env.RENDER === "true" ? "0.0.0.0" : "127.0.0.1";
+  const host = argumentValue(args, "--host", process.env.HOST || defaultHost);
+  const server = createApplicationServer({ servingRoot });
+  server.listen(port, host, () => {
+    console.log(`Подводная Одиссея: http://${host}:${port}`);
+    console.log(`Статические файлы: ${servingRoot}`);
+  });
+}
