@@ -146,15 +146,15 @@ check("renderer, particles, culling and ocean consume the selected tier", () => 
   assert.match(sources.game, /index\s*>=\s*accentBudget[\s\S]{0,100}light\.intensity\s*=\s*0/u);
 });
 
-check("ocean quality scales shafts, snow, bubbles and fish schools", () => {
+check("ocean quality scales shafts, microfauna, bubbles and instanced fauna", () => {
   for (const signal of [
     "shaftCount",
     "bubbleCount",
-    "snowCount",
-    "fishFileCount",
+    "microfaunaCount",
+    "faunaCount",
     "setQuality(quality)",
     "setDrawRange",
-    "schoolLimit",
+    "geometry.instanceCount",
   ]) assert.ok(sources.ocean.includes(signal), `ocean budget is missing: ${signal}`);
   assert.match(sources.ocean, /this\.quality\s*=\s*THREE\.MathUtils\.clamp/u);
 });

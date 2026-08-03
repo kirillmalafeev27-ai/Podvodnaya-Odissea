@@ -195,17 +195,14 @@ const missingOceanSignals = includesEvery(oceanSource, [
   "patchCaustics",
   "makeSurfaceGeometry",
   "makeShaftGeometry",
-  "makeMarineSnow",
-  "makeBubbleField",
-  "makeFishSchool",
+  "makeMarineMicrofauna",
+  "makeProceduralBubbleField",
+  "makeBatchedFishFauna",
   "switchLevel",
 ]);
 const oceanRuntimeFiles = [
   "assets/runtime/ocean/ocean_skybox_4k.webp",
   "assets/runtime/ocean/caustics_atlas_16f.png",
-  "assets/runtime/ocean/bubble_particle.png",
-  "assets/runtime/ocean/fish_blue.png",
-  "assets/runtime/ocean/fish_grey_long_a.png",
 ];
 const missingOceanFiles = oceanRuntimeFiles.filter((file) => !existsSync(resolve(projectRoot, file)));
 report.checks.oceanAtmosphere = {
@@ -217,22 +214,28 @@ if (missingOceanSignals.length) report.errors.push(`Ocean runtime signals missin
 if (missingOceanFiles.length) report.errors.push(`Ocean runtime files missing: ${missingOceanFiles.join(", ")}`);
 
 const oceanUpdateBody = methodBody(oceanSource, "update");
-const fishUpdateStart = oceanUpdateBody.indexOf("for (const school of this.schools)");
-const fishUpdateBody = fishUpdateStart >= 0 ? oceanUpdateBody.slice(fishUpdateStart) : "";
-const cameraAnchoredFish = /school\.position\.set\([\s\S]{0,260}cameraPosition/u.test(fishUpdateBody);
+const gpuInstancing = oceanSource.includes("new THREE.InstancedBufferGeometry")
+  && oceanSource.includes("geometry.instanceCount")
+  && oceanSource.includes('new THREE.InstancedBufferAttribute(origins, 3)');
+const noCpuFishLoop = !/for\s*\([^)]*(?:school|fish|fauna)[^)]*\)/iu.test(oceanUpdateBody);
+const cameraAnchoredFish = /this\.fauna\.position\.set\([\s\S]{0,260}cameraPosition/u.test(oceanUpdateBody);
 const fishDistanceLod = /distanceVisibility\s*=\s*1\.0\s*-\s*smoothstep/u.test(oceanSource)
-  && /alpha\s*<\s*0\.012/u.test(oceanSource);
+  && /faunaHash\(floor\(gl_FragCoord\.xy\)\)\s*>\s*distanceVisibility/u.test(oceanSource);
 const irregularSchoolShape = oceanSource.includes("const longitudinal = (random() + random() + random() - 1.5)")
-  && oceanSource.includes("const lateral = (random() + random() - 1)");
+  && oceanSource.includes("const lateral = (random() + random() - 1)")
+  && oceanSource.includes("FAUNA_CLUSTER_COUNT");
 report.checks.worldSpaceFishSchools = {
-  valid: fishUpdateStart >= 0 && !cameraAnchoredFish && fishDistanceLod && irregularSchoolShape,
+  valid: gpuInstancing && noCpuFishLoop && !cameraAnchoredFish && fishDistanceLod && irregularSchoolShape,
+  gpuInstancing,
+  noCpuFishLoop,
   cameraAnchoredFish,
   fishDistanceLod,
   irregularSchoolShape,
 };
-if (fishUpdateStart < 0) report.errors.push("Fish-school runtime update is missing.");
+if (!gpuInstancing) report.errors.push("Fish fauna is not a single GPU-instanced batch.");
+if (!noCpuFishLoop) report.errors.push("Fish fauna still performs per-school CPU work every frame.");
 if (cameraAnchoredFish) report.errors.push("Fish schools still inherit cameraPosition every frame.");
-if (!fishDistanceLod) report.errors.push("Fish sprites need a distance fade before sub-pixel silhouettes appear.");
+if (!fishDistanceLod) report.errors.push("Instanced fish need distance dithering before sub-pixel geometry appears.");
 if (!irregularSchoolShape) report.errors.push("Fish schools still use a line-like formation instead of an irregular volume.");
 
 const patchCausticsBody = methodBody(oceanSource, "patchCaustics");

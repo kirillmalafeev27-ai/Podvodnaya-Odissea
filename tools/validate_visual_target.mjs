@@ -128,8 +128,8 @@ addCheck(
 );
 
 const oceanSignals = [
-  "makeSurfaceGeometry", "makeShaftGeometry", "makeMarineSnow", "makeBubbleField",
-  "makeFishSchool", "patchCaustics", "EXTERIOR_FOG", "EXTERIOR_DENSITY",
+  "makeSurfaceGeometry", "makeShaftGeometry", "makeMarineMicrofauna", "makeProceduralBubbleField",
+  "makeBatchedFishFauna", "patchCaustics", "EXTERIOR_FOG", "EXTERIOR_DENSITY",
   "tonemapping_fragment", "colorspace_fragment",
 ];
 const missingOceanSignals = includesAll(oceanSource, oceanSignals);
