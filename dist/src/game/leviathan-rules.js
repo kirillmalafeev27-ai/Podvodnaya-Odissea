@@ -28,3 +28,26 @@ export function isInsideLeviathanSearchZone(playerPosition, center, radius = GAM
   const dz = Number(playerPosition.z) - Number(center.z);
   return Math.hypot(dx, dy, dz) <= radius;
 }
+
+// The hunt timer is a warning, not the weapon. The creature may only kill once
+// its body actually reaches the diver, so every death has a visible cause.
+export function hasLeviathanReachedPlayer(
+  leviathanPosition,
+  playerPosition,
+  contactDistance = GAME_CONFIG.leviathan.contactDistance,
+) {
+  if (!leviathanPosition || !playerPosition) return false;
+  const dx = Number(playerPosition.x) - Number(leviathanPosition.x);
+  const dy = Number(playerPosition.y) - Number(leviathanPosition.y);
+  const dz = Number(playerPosition.z) - Number(leviathanPosition.z);
+  return Math.hypot(dx, dy, dz) <= contactDistance;
+}
+
+// While the hunt timer runs, the body has to cover the remaining gap in the
+// remaining time; otherwise the deadline would expire with the creature still
+// on the other side of the map.
+export function leviathanApproachSpeed(distanceToTarget, secondsRemaining, config = GAME_CONFIG.leviathan) {
+  const distance = Math.max(0, Number(distanceToTarget) || 0);
+  const seconds = Math.max(0.25, Number(secondsRemaining) || 0);
+  return clamp(distance / seconds, config.searchSpeed, config.approachSpeedLimit);
+}

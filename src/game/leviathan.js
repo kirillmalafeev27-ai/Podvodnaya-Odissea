@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { GAME_CONFIG } from "./config.js";
 import {
+  hasLeviathanReachedPlayer,
   isInsideLeviathanSearchZone,
+  leviathanApproachSpeed,
   leviathanDetectionChance,
   leviathanSearchDelaySeconds,
 } from "./leviathan-rules.js";
@@ -35,6 +37,7 @@ export class LeviathanController {
     this.exterior = false;
     this.state = "inactive";
     this.search = null;
+    this.strike = null;
     this.patrolIndex = 0;
     this.positionInitialized = false;
     this.idleThinkingSeconds = 0;
@@ -135,6 +138,9 @@ export class LeviathanController {
 
   notifyWrongAnswer(playerPosition, mode = "recognition", now = performance.now()) {
     if (!this.exterior || !playerPosition) return false;
+    // A lunge is already committed: another mistake must not restart the timer
+    // and rescue the diver from an attack that is physically under way.
+    if (this.strike) return false;
     this.startSearch(playerPosition, mode, now, "wrong-answer");
     return true;
   }
@@ -163,13 +169,30 @@ export class LeviathanController {
   }
 
   cancelSearch(reason = "escape", notify = true) {
-    if (!this.search) return;
+    if (!this.search && !this.strike) return;
     this.search = null;
+    this.strike = null;
     this.state = this.exterior ? "patrol" : "inactive";
     if (notify && reason === "escape") {
       this.onNotice?.("Сигнал хищника ослаб: вы покинули район поиска.", "success", 3200);
     }
     this.syncTelemetry(performance.now(), true);
+  }
+
+  beginStrike(now) {
+    this.search = null;
+    this.strike = { startedAt: now };
+    this.state = "strike";
+    this.onNotice?.("Левиафан пошёл на таран. Он убьёт только когда дотянется — уходите с его линии.", "danger", 4600);
+    this.syncTelemetry(now, true);
+  }
+
+  abortStrike(now) {
+    if (!this.strike) return;
+    this.strike = null;
+    this.state = this.exterior ? "patrol" : "inactive";
+    this.onNotice?.("Бросок сорвался: левиафан прошёл мимо и потерял вас.", "success", 3600);
+    this.syncTelemetry(now, true);
   }
 
   update({ now, dt, playerPosition, thinking = false, questionMode = "recognition", paused = false }) {
@@ -183,6 +206,9 @@ export class LeviathanController {
     if (!paused) {
       this.updateBehavior(now, playerPosition, thinking, questionMode);
       this.updateVisual(now, dt, playerPosition);
+      // Contact is resolved every frame, not on the 500 ms logic tick, so a fast
+      // lunge cannot pass straight through the diver between two ticks.
+      this.resolveContact(now, playerPosition);
     }
     this.updateThreat(playerPosition);
     this.syncTelemetry(now);
@@ -195,17 +221,19 @@ export class LeviathanController {
       : 0;
     this.lastLogicAt = now;
 
+    if (this.strike) {
+      if (now - this.strike.startedAt >= this.config.strikeTimeoutSeconds * 1000) this.abortStrike(now);
+      return;
+    }
+
     if (this.search) {
       if (!isInsideLeviathanSearchZone(playerPosition, this.search.center, this.config.searchRadius)) {
         this.cancelSearch("escape", true);
         return;
       }
-      if (now >= this.search.deadlineAt) {
-        this.search = null;
-        this.state = "attack";
-        this.syncTelemetry(now, true);
-        this.onKill?.("leviathan");
-      }
+      // The deadline no longer kills by itself: it only commits the creature to
+      // a lunge that still has to physically reach the diver.
+      if (now >= this.search.deadlineAt) this.beginStrike(now);
       return;
     }
 
@@ -229,8 +257,10 @@ export class LeviathanController {
   updateVisual(now, dt, playerPosition) {
     if (!this.positionInitialized) this.initializePatrolPosition(playerPosition);
     let speed = this.config.patrolSpeed;
-    if (this.search) {
-      speed = this.config.searchSpeed;
+    if (this.strike) {
+      TEMP_TARGET.copy(playerPosition);
+      speed = this.config.strikeSpeed;
+    } else if (this.search) {
       const progress = Math.min(1, Math.max(0, (now - this.search.startedAt) / this.search.durationMs));
       const angle = now * 0.00016;
       const orbitRadius = THREE.MathUtils.lerp(34, 11, progress);
@@ -239,6 +269,14 @@ export class LeviathanController {
       TEMP_TARGET.y += 6 + Math.sin(angle * 1.7) * 4;
       TEMP_TARGET.z += Math.sin(angle) * orbitRadius;
       if (progress > 0.72) TEMP_TARGET.lerp(playerPosition, (progress - 0.72) / 0.28);
+      this.holdStandoff(TEMP_TARGET, playerPosition);
+      // Patrol may start hundreds of metres away; without this the timer could
+      // expire while the creature was still crossing the map.
+      speed = leviathanApproachSpeed(
+        this.root.position.distanceTo(TEMP_TARGET),
+        (this.search.deadlineAt - now) / 1000,
+        this.config,
+      );
     } else {
       TEMP_TARGET.fromArray(this.config.patrolRoute[this.patrolIndex]);
       if (this.root.position.distanceTo(TEMP_TARGET) < 10) {
@@ -263,10 +301,29 @@ export class LeviathanController {
     this.root.rotation.z = Math.sin(now * 0.00072) * 0.045;
   }
 
+  // Keeps a stalking target on the standoff ring around the diver so the timer
+  // can never park the body on top of the camera before the lunge is committed.
+  holdStandoff(target, playerPosition) {
+    const standoff = this.config.standoffDistance;
+    TEMP_DIRECTION.copy(target).sub(playerPosition);
+    if (TEMP_DIRECTION.lengthSq() >= standoff * standoff) return;
+    if (TEMP_DIRECTION.lengthSq() < 1e-6) TEMP_DIRECTION.set(0, 0.25, 1);
+    target.copy(playerPosition).addScaledVector(TEMP_DIRECTION.normalize(), standoff);
+  }
+
+  resolveContact(now, playerPosition) {
+    if (!this.strike) return;
+    if (!hasLeviathanReachedPlayer(this.root.position, playerPosition, this.config.contactDistance)) return;
+    this.strike = null;
+    this.state = "attack";
+    this.syncTelemetry(now, true);
+    this.onKill?.("leviathan");
+  }
+
   updateRig(now) {
     if (!this.rig || this.mixer) return;
     const seconds = now * 0.001;
-    const urgency = this.search ? 1.65 : 1;
+    const urgency = this.search || this.strike ? 1.65 : 1;
     const wave = seconds * 1.25 * urgency;
     if (this.rig.tail1) this.rig.tail1.rotation.y = Math.sin(wave) * 0.13;
     if (this.rig.tail2) this.rig.tail2.rotation.y = Math.sin(wave - 0.62) * 0.20;
@@ -275,7 +332,7 @@ export class LeviathanController {
     if (this.rig.finLeft) this.rig.finLeft.rotation.z = 0.08 + finStroke;
     if (this.rig.finRight) this.rig.finRight.rotation.z = -0.08 - finStroke;
     if (this.rig.jaw) {
-      const searchOpen = this.search ? 0.12 : 0.035;
+      const searchOpen = this.strike ? 0.26 : this.search ? 0.12 : 0.035;
       this.rig.jaw.rotation.x = searchOpen + Math.max(0, Math.sin(seconds * 0.46)) * 0.055;
     }
   }
@@ -283,9 +340,10 @@ export class LeviathanController {
   updateThreat(playerPosition) {
     const distance = this.root.position.distanceTo(playerPosition);
     this.lastKnownDistance = distance;
-    const nextThreat = this.search && distance <= this.config.imminentDistance
+    const hunting = Boolean(this.search || this.strike);
+    const nextThreat = this.strike || (hunting && distance <= this.config.imminentDistance)
       ? "imminent"
-      : this.search || distance <= this.config.nearDistance ? "near" : "none";
+      : hunting || distance <= this.config.nearDistance ? "near" : "none";
     if (nextThreat === this.threatLevel) return;
     this.threatLevel = nextThreat;
     if (typeof document !== "undefined") {
@@ -305,6 +363,10 @@ export class LeviathanController {
     setDataset("leviathanSearchRadius", this.search ? this.config.searchRadius : 0);
     setDataset("leviathanSearchRemaining", (remainingMs / 1000).toFixed(1));
     setDataset("leviathanDistance", Number.isFinite(this.lastKnownDistance) ? this.lastKnownDistance.toFixed(1) : "");
+    setDataset("leviathanContactDistance", this.config.contactDistance);
+    setDataset("leviathanStrikeRemaining", this.strike
+      ? Math.max(0, this.config.strikeTimeoutSeconds - (now - this.strike.startedAt) / 1000).toFixed(1)
+      : "0.0");
     setDataset("leviathanDetectionChance", leviathanDetectionChance(this.idleThinkingSeconds).toFixed(4));
     setDataset("leviathanThinkingSeconds", this.idleThinkingSeconds.toFixed(1));
     setDataset("leviathanThreat", this.threatLevel);

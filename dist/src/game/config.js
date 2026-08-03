@@ -65,6 +65,22 @@ export const GAME_CONFIG = Object.freeze({
     stationaryTolerance: 0.45,
     patrolSpeed: 5.4,
     searchSpeed: 9.2,
+    // The hunt timer only decides when the creature commits to the lunge. The
+    // kill itself needs a physical approach, so the search cruise is allowed to
+    // accelerate up to this ceiling when the body still has ground to cover.
+    approachSpeedLimit: 34,
+    // Faster than the diver (movement.swimSpeed = 12), so a committed lunge
+    // always closes instead of trailing the player forever.
+    strikeSpeed: 26,
+    // The stalking orbit is not allowed any closer than this. The last stretch
+    // belongs to the lunge alone, so the diver sees the charge that kills them.
+    standoffDistance: 26,
+    // Half of displayLength is 19, so at 13 m from the root the head has already
+    // swallowed the camera. Death may only be reported inside this distance.
+    contactDistance: 13,
+    // Safety valve: if the lunge somehow cannot land (teleport, blocked path),
+    // the hunt is dropped instead of killing the player from a distance.
+    strikeTimeoutSeconds: 14,
     displayLength: 38,
     nearDistance: 78,
     imminentDistance: 42,
