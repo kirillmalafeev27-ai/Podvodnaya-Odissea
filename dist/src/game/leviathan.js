@@ -172,8 +172,23 @@ export class LeviathanController {
 
   // A correct answer buys the diver a clean two minutes: the creature keeps its
   // route and only turns back if the diver goes quiet again or answers wrong.
-  notifyCorrectAnswer(playerPosition, now = performance.now()) {
+  // During a hunt it buys something more important — the creature widens its
+  // circle again instead of committing, so the 50 m zone can actually be swum
+  // out of. Answering correctly is the only movement the diver has; a lunge
+  // that lands anyway would punish exactly the behaviour the game asks for.
+  notifyCorrectAnswer(playerPosition, mode = "recognition", now = performance.now()) {
     this.resetIdleTimer(playerPosition);
+    if (this.search) {
+      const reprieveMs = leviathanSearchDelaySeconds(mode, this.random()) * 1000;
+      this.search.deadlineAt = Math.max(this.search.deadlineAt, now + reprieveMs);
+      this.search.startedAt = now;
+      this.search.durationMs = Math.max(1, this.search.deadlineAt - now);
+      this.onNotice?.(
+        "Ответ принят: левиафан снова отошёл на широкий круг. Уходите за 50 м от места ошибки.",
+        "success",
+        3600,
+      );
+    }
     this.syncTelemetry(now, true);
   }
 
@@ -221,18 +236,26 @@ export class LeviathanController {
   }
 
   beginStrike(now) {
+    // The lunge inherits the hunt's 50 m zone: leaving it stays the escape rule
+    // after the creature commits, not only before.
+    this.strike = { startedAt: now, center: this.search?.center?.clone() ?? this.root.position.clone() };
     this.search = null;
-    this.strike = { startedAt: now };
     this.state = "strike";
     this.onNotice?.("Левиафан пошёл на таран. Он убьёт только когда дотянется — уходите с его линии.", "danger", 4600);
     this.syncTelemetry(now, true);
   }
 
-  abortStrike(now) {
+  abortStrike(now, reason = "timeout") {
     if (!this.strike) return;
     this.strike = null;
     this.beginReturnHome();
-    this.onNotice?.("Бросок сорвался: левиафан потерял вас и возвращается на свой маршрут.", "success", 3600);
+    this.onNotice?.(
+      reason === "escape"
+        ? "Вы вышли из зоны поиска: левиафан прервал бросок и уходит на свой маршрут."
+        : "Бросок сорвался: левиафан потерял вас и возвращается на свой маршрут.",
+      "success",
+      3600,
+    );
     this.syncTelemetry(now, true);
   }
 
@@ -362,6 +385,13 @@ export class LeviathanController {
 
   resolveContact(now, playerPosition) {
     if (!this.strike) return;
+    // The 50 m zone is the escape rule at every stage of the hunt, and it is
+    // tested every frame — a diver who is already outside it may never be
+    // caught by a lunge that was committed while they were still inside.
+    if (!isInsideLeviathanSearchZone(playerPosition, this.strike.center, this.config.searchRadius)) {
+      this.abortStrike(now, "escape");
+      return;
+    }
     if (!hasLeviathanReachedPlayer(this.root.position, playerPosition, this.config.contactDistance)) return;
     this.strike = null;
     this.state = "attack";

@@ -99,14 +99,33 @@ assert.equal(
 assert.match(controllerSource, /this\.resetToHome\(\);/u, "a fresh dive must put the creature back on its anchor");
 assert.match(
   controllerSource,
+  /this\.search\.deadlineAt = Math\.max\(this\.search\.deadlineAt, now \+ reprieveMs\)/u,
+  "a correct answer must push the hunt deadline back instead of letting the lunge land",
+);
+assert.match(
+  resolveContactBody,
+  /isInsideLeviathanSearchZone\(playerPosition, this\.strike\.center, this\.config\.searchRadius\)/u,
+  "leaving the 50 m zone must call off a committed lunge, and it must be tested every frame",
+);
+assert.ok(
+  resolveContactBody.indexOf("abortStrike(now, \"escape\")") < resolveContactBody.indexOf("this.onKill?."),
+  "the escape test must run before the kill can be reported",
+);
+assert.match(
+  controllerSource,
+  /strike = \{ startedAt: now, center: this\.search\?\.center\?\.clone\(\)/u,
+  "the lunge must inherit the hunt's zone so the escape rule survives the commitment",
+);
+assert.match(
+  controllerSource,
   /hasLeviathanReachedHome\(this\.root\.position, this\.homePosition/u,
   "the retreat must end at the home anchor, not at an arbitrary patrol point",
 );
 assert.match(gameSource, /notifyWrongAnswer\(this\.player\.position, this\.activeQuestionMode/u, "wrong answers must activate the hunt with the current mode");
 assert.match(
   gameSource,
-  /notifyCorrectAnswer\(this\.player\.position/u,
-  "a correct answer must restart the diver's grace period",
+  /notifyCorrectAnswer\(this\.player\.position, this\.activeQuestionMode/u,
+  "a correct answer must restart the diver's grace period with the current mode's timing",
 );
 assert.match(gameSource, /onKill: \(cause\) => this\.die\(cause\)/u, "leviathan must use the existing death path");
 assert.match(gameSource, /this\.state\.registerDeath/u, "death path must retain corpse and carried-part recovery");

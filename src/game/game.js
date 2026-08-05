@@ -1852,8 +1852,9 @@ export class UnderwaterGame {
     if (correct) {
       this.questions.accept?.(question);
       // A correct answer restarts the two minutes of grace the diver has before
-      // standing still starts attracting the leviathan.
-      this.leviathan.notifyCorrectAnswer(this.player.position, performance.now());
+      // standing still starts attracting the leviathan, and holds off a hunt
+      // that is already running so the granted metres can be used to escape.
+      this.leviathan.notifyCorrectAnswer(this.player.position, this.activeQuestionMode, performance.now());
     } else {
       this.questions.release?.(question);
       this.leviathan.notifyWrongAnswer(this.player.position, this.activeQuestionMode, performance.now());
