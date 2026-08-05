@@ -14,6 +14,9 @@ const GENERATION_PATHS = new Set(["/api/questions/generate", "/api/generate-ques
 const STATUS_PATHS = new Set(["/api/questions/status", "/api/quiz/status"]);
 const RECALL_PATH = "/api/check-recall-answer";
 const HEALTH_PATH = "/healthz";
+// Платформенные домены выдаются автоматически, поэтому их суффиксы разрешены
+// без ручной настройки: Render — *.onrender.com, Northflank — *.code.run.
+const PLATFORM_HOST_SUFFIXES = Object.freeze([".onrender.com", ".code.run"]);
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -158,9 +161,23 @@ function allowedHostnamesFromEnvironment(environment = process.env) {
   return allowed;
 }
 
-function requestHostIsAllowed(request, allowedHostnames) {
+function allowedHostSuffixesFromEnvironment(environment = process.env) {
+  const suffixes = new Set(PLATFORM_HOST_SUFFIXES);
+  for (const candidate of String(environment.APP_ALLOWED_HOST_SUFFIXES || "").split(",")) {
+    const value = candidate.trim().toLowerCase();
+    if (value) suffixes.add(value.startsWith(".") ? value : `.${value}`);
+  }
+  return suffixes;
+}
+
+function requestHostIsAllowed(request, allowedHostnames, allowedSuffixes = new Set(PLATFORM_HOST_SUFFIXES)) {
   const hostname = normalizedHostname(request.headers.host);
-  return Boolean(hostname && allowedHostnames.has(hostname));
+  if (!hostname) return false;
+  if (allowedHostnames.has(hostname)) return true;
+  for (const suffix of allowedSuffixes) {
+    if (hostname.length > suffix.length && hostname.endsWith(suffix)) return true;
+  }
+  return false;
 }
 
 function sendHealth(response, method) {
@@ -287,6 +304,7 @@ export function createApplicationServer({
   const acceptGeneration = createRateLimiter();
   const acceptEvaluation = createRateLimiter({ maximum: 60 });
   const allowedHostnames = allowedHostnamesFromEnvironment(environment);
+  const allowedHostSuffixes = allowedHostSuffixesFromEnvironment(environment);
 
   const applicationServer = createServer(async (request, response) => {
     let pathname = "/";
@@ -297,7 +315,7 @@ export function createApplicationServer({
       return;
     }
 
-    if (!requestHostIsAllowed(request, allowedHostnames)) {
+    if (!requestHostIsAllowed(request, allowedHostnames, allowedHostSuffixes)) {
       if (pathname.startsWith("/api/")) sendJson(response, 403, { questions: [] });
       else {
         response.writeHead(403, { ...commonHeaders(), "Content-Type": "text/plain; charset=utf-8" });
@@ -366,11 +384,14 @@ if (isMainModule) {
   const args = process.argv.slice(2);
   const servingRoot = resolve(projectRoot, argumentValue(args, "--root", "."));
   const port = Number(argumentValue(args, "--port", process.env.PORT || 5173));
-  const defaultHost = process.env.RENDER === "true" ? "0.0.0.0" : "127.0.0.1";
-  const host = argumentValue(args, "--host", process.env.HOST || defaultHost);
+  // Все контейнерные платформы (Render, Northflank, Docker) проверяют порт
+  // снаружи контейнера, поэтому слушаем все интерфейсы. Проверка Host-заголовка
+  // остаётся включённой, и посторонний домен по-прежнему получает 403.
+  const host = argumentValue(args, "--host", process.env.HOST || "0.0.0.0");
   const server = createApplicationServer({ servingRoot });
   server.listen(port, host, () => {
-    console.log(`Подводная Одиссея: http://${host}:${port}`);
+    const displayHost = host === "0.0.0.0" || host === "::" ? "localhost" : host;
+    console.log(`Подводная Одиссея: http://${displayHost}:${port} (bind ${host})`);
     console.log(`Статические файлы: ${servingRoot}`);
   });
 }
