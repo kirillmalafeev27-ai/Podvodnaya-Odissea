@@ -22,6 +22,13 @@ assert.ok(
   "the creature must be slower than the diver, so swimming away always works",
 );
 assert.equal(leviathanSpeed(), GAME_CONFIG.leviathan.cruiseSpeed, "there is exactly one speed in the config");
+assert.equal(GAME_CONFIG.leviathan.answeredSlowFactor, 4, "a correct answer must quarter the creature's speed");
+assert.equal(
+  leviathanSpeed(true),
+  GAME_CONFIG.leviathan.cruiseSpeed / 4,
+  "the slowed speed is exactly a quarter of the cruise",
+);
+assert.ok(leviathanSpeed(true) < leviathanSpeed(false), "the only modifier in the game must favour the diver");
 for (const forbidden of ["strikeSpeed", "searchSpeed", "patrolSpeed", "returnSpeed", "approachSpeedLimit"]) {
   assert.equal(
     GAME_CONFIG.leviathan[forbidden],
@@ -35,14 +42,22 @@ const updateVisualBody = controllerSource.slice(
 );
 assert.match(
   updateVisualBody,
-  /Math\.min\(distance, leviathanSpeed\(this\.config\) \* dt\)/u,
-  "the body must advance at the one speed",
+  /const speed = leviathanSpeed\(this\.isSlowedInZone\(\), this\.config\);/u,
+  "the body must advance at the one speed, quartered only by the slowdown",
 );
+assert.match(updateVisualBody, /Math\.min\(distance, speed \* dt\)/u, "movement must use that speed and nothing else");
 assert.equal(
   (updateVisualBody.match(/leviathanSpeed\(/gu) ?? []).length,
   1,
   "movement must read its speed from a single call site, so no state can have its own gear",
 );
+assert.match(
+  controllerSource,
+  /isInsideLeviathanSearchZone\(this\.root\.position, this\.hunt\.center, this\.config\.searchRadius\)/u,
+  "the slowdown must be gated on the creature itself being inside the zone",
+);
+assert.match(controllerSource, /this\.hunt\.slowed = true;/u, "a correct answer must slow an ongoing hunt");
+assert.match(controllerSource, /slowed: false,/u, "a fresh mistake must restore the creature's full speed");
 assert.doesNotMatch(controllerSource, /strikeSpeed|approachSpeedLimit|standoffDistance/u, "no lunge machinery may remain");
 
 // --- The zone is the contract ----------------------------------------------
@@ -177,4 +192,4 @@ assert.ok(
   "two answers must be enough, or the zone could never be left",
 );
 
-console.log(`Leviathan behavior validation passed: one ${leviathanSpeed()} m/s speed for patrol, hunt and retreat (diver swims ${GAME_CONFIG.movement.swimSpeed} m/s), ${GAME_CONFIG.leviathan.idleGraceSeconds} s idle grace, 50 m zone as the only escape, contact-only kill within ${contact} m, and return to the home anchor after every failed hunt.`);
+console.log(`Leviathan behavior validation passed: one ${leviathanSpeed()} m/s speed for patrol, hunt and retreat, dropping to ${leviathanSpeed(true)} m/s inside the zone after a correct answer (diver swims ${GAME_CONFIG.movement.swimSpeed} m/s), ${GAME_CONFIG.leviathan.idleGraceSeconds} s idle grace, 50 m zone as the only escape, contact-only kill within ${contact} m, and return to the home anchor after every failed hunt.`);

@@ -64,8 +64,10 @@ export function hasLeviathanReachedHome(
   return distanceBetween(leviathanPosition, homePosition) <= arrivalDistance;
 }
 
-// There is exactly one speed, and it is the same whether the creature is
-// patrolling, hunting or going home. A diver in motion can always outswim it.
-export function leviathanSpeed(config = GAME_CONFIG.leviathan) {
-  return config.cruiseSpeed;
+// One cruise speed for patrolling, hunting and going home — the creature never
+// has a faster gear. The single exception goes the other way: a correct answer
+// given while it is already inside the zone throws it off, and it crawls at a
+// quarter speed until the diver's next mistake.
+export function leviathanSpeed(slowed = false, config = GAME_CONFIG.leviathan) {
+  return slowed ? config.cruiseSpeed / config.answeredSlowFactor : config.cruiseSpeed;
 }

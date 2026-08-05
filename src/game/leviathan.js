@@ -172,12 +172,29 @@ export class LeviathanController {
     return true;
   }
 
-  // A correct answer is worth exactly what it grants: 32 m of movement. It does
-  // not call the creature off — the diver spends those metres on leaving the
-  // zone. What it does buy is a clean two minutes of standing-still grace.
+  // A correct answer is worth the 32 m it grants, a clean two minutes of
+  // standing-still grace — and, once the creature is inside the zone, a quarter
+  // of its speed. It never calls the hunt off; the diver still has to swim out.
   notifyCorrectAnswer(playerPosition, now = performance.now()) {
     this.resetIdleTimer(playerPosition);
+    if (this.hunt && !this.hunt.slowed) {
+      this.hunt.slowed = true;
+      if (this.isSlowedInZone()) {
+        this.onNotice?.(
+          "Верный ответ сбил хищника с темпа: он идёт вчетверо медленнее. Уходите за 50 м.",
+          "success",
+          3600,
+        );
+      }
+    }
     this.syncTelemetry(now, true);
+  }
+
+  // The slowdown only bites while the body is actually in the zone. A creature
+  // still crossing the map towards it keeps its normal cruise.
+  isSlowedInZone() {
+    return Boolean(this.hunt?.slowed)
+      && isInsideLeviathanSearchZone(this.root.position, this.hunt.center, this.config.searchRadius);
   }
 
   startHunt(playerPosition, now, source) {
@@ -188,6 +205,8 @@ export class LeviathanController {
       // Crossing the map is the first half of the hunt: until the body is inside
       // the zone it is searching a place, not following a diver.
       found: alreadyFound,
+      // A fresh mistake shakes off the slowdown a correct answer had bought.
+      slowed: false,
       source,
     };
     this.state = alreadyFound ? "chase" : "search";
@@ -322,9 +341,11 @@ export class LeviathanController {
     const distance = TEMP_DIRECTION.length();
     if (distance > 0.01) {
       TEMP_DIRECTION.multiplyScalar(1 / distance);
-      // The single speed of the whole creature. Patrol, hunt and retreat all
-      // move at it, which is what keeps a swimming diver uncatchable.
-      this.root.position.addScaledVector(TEMP_DIRECTION, Math.min(distance, leviathanSpeed(this.config) * dt));
+      // The single speed of the whole creature — patrol, hunt and retreat alike,
+      // quartered while a correct answer has it off the scent. Nothing anywhere
+      // makes it faster, which is what keeps a swimming diver uncatchable.
+      const speed = leviathanSpeed(this.isSlowedInZone(), this.config);
+      this.root.position.addScaledVector(TEMP_DIRECTION, Math.min(distance, speed * dt));
       const horizontal = Math.hypot(TEMP_DIRECTION.x, TEMP_DIRECTION.z);
       // The authored creature faces local -Z in Three.js.
       const targetYaw = Math.atan2(-TEMP_DIRECTION.x, -TEMP_DIRECTION.z);
@@ -401,7 +422,8 @@ export class LeviathanController {
     setDataset("leviathanZoneDistance", Number.isFinite(this.lastZoneDistance) ? this.lastZoneDistance.toFixed(1) : "");
     setDataset("leviathanDistance", Number.isFinite(this.lastKnownDistance) ? this.lastKnownDistance.toFixed(1) : "");
     setDataset("leviathanContactDistance", this.config.contactDistance);
-    setDataset("leviathanSpeed", leviathanSpeed(this.config));
+    setDataset("leviathanSlowed", this.isSlowedInZone() ? "1" : "0");
+    setDataset("leviathanSpeed", leviathanSpeed(this.isSlowedInZone(), this.config).toFixed(2));
     setDataset("leviathanIdleSeconds", this.idleSeconds.toFixed(1));
     setDataset("leviathanIdleGraceSeconds", this.config.idleGraceSeconds);
     setDataset(

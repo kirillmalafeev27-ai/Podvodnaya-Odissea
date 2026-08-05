@@ -67,6 +67,10 @@ export const GAME_CONFIG = Object.freeze({
     // 12) is always faster than the thing chasing them. Being hunted costs time
     // and oxygen; it is not a death sentence.
     cruiseSpeed: 5.4,
+    // The one modifier in the encounter, and it favours the diver: a correct
+    // answer given while the creature is already inside the zone drops it to a
+    // quarter of that speed until the next mistake.
+    answeredSlowFactor: 4,
     homeArrivalDistance: 12,
     // Half of displayLength is 19, so at 13 m from the root the head has already
     // swallowed the camera. Death may only be reported inside this distance.
