@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { GAME_CONFIG } from "./config.js";
 import {
+  hasLeviathanReachedHome,
   hasLeviathanReachedPlayer,
   isInsideLeviathanSearchZone,
   leviathanApproachSpeed,
-  leviathanDetectionChance,
+  leviathanIdleProgress,
   leviathanSearchDelaySeconds,
+  shouldLeviathanNoticeIdlePlayer,
 } from "./leviathan-rules.js";
 
 const TEMP_TARGET = new THREE.Vector3();
@@ -39,11 +41,15 @@ export class LeviathanController {
     this.search = null;
     this.strike = null;
     this.patrolIndex = 0;
+    // The anchor the creature was spawned on. Every hunt that ends without a
+    // kill leads back here, so the diver always knows where it went.
+    this.homeIndex = 0;
+    this.homePosition = new THREE.Vector3();
+    this.returning = false;
     this.positionInitialized = false;
-    this.idleThinkingSeconds = 0;
-    this.lastThinkingSample = new THREE.Vector3();
+    this.idleSeconds = 0;
+    this.lastActivitySample = new THREE.Vector3();
     this.lastLogicAt = -Infinity;
-    this.nextDetectionRollAt = Infinity;
     this.lastTelemetryAt = -Infinity;
     this.threatLevel = "none";
     this.lastKnownDistance = Infinity;
@@ -111,11 +117,28 @@ export class LeviathanController {
     this.exterior = enteringExterior;
     this.root.visible = Boolean(this.model && enteringExterior);
     this.state = enteringExterior ? "patrol" : "inactive";
-    this.idleThinkingSeconds = 0;
-    if (playerPosition) this.lastThinkingSample.copy(playerPosition);
-    this.nextDetectionRollAt = Infinity;
-    if (enteringExterior) this.initializePatrolPosition(playerPosition);
+    this.resetIdleTimer(playerPosition);
+    if (enteringExterior) {
+      this.initializePatrolPosition(playerPosition);
+      // Every dive starts with the creature on its own route. A hunt from the
+      // previous dive — or from before a death — must not carry over.
+      this.resetToHome();
+    }
     this.syncTelemetry(performance.now(), true);
+  }
+
+  // Movement, a correct answer and a fresh dive all count as activity: the
+  // two-minute countdown towards being noticed starts again from zero.
+  resetIdleTimer(playerPosition) {
+    this.idleSeconds = 0;
+    if (playerPosition) this.lastActivitySample.copy(playerPosition);
+  }
+
+  resetToHome() {
+    if (!this.positionInitialized) return;
+    this.patrolIndex = this.homeIndex;
+    this.root.position.copy(this.homePosition);
+    this.returning = false;
   }
 
   initializePatrolPosition(playerPosition) {
@@ -132,7 +155,9 @@ export class LeviathanController {
       }
     });
     this.patrolIndex = selectedIndex;
-    this.root.position.fromArray(this.config.patrolRoute[selectedIndex]);
+    this.homeIndex = selectedIndex;
+    this.homePosition.fromArray(this.config.patrolRoute[selectedIndex]);
+    this.root.position.copy(this.homePosition);
     this.positionInitialized = true;
   }
 
@@ -143,6 +168,13 @@ export class LeviathanController {
     if (this.strike) return false;
     this.startSearch(playerPosition, mode, now, "wrong-answer");
     return true;
+  }
+
+  // A correct answer buys the diver a clean two minutes: the creature keeps its
+  // route and only turns back if the diver goes quiet again or answers wrong.
+  notifyCorrectAnswer(playerPosition, now = performance.now()) {
+    this.resetIdleTimer(playerPosition);
+    this.syncTelemetry(now, true);
   }
 
   startSearch(playerPosition, mode, now, source) {
@@ -156,12 +188,12 @@ export class LeviathanController {
       source,
     };
     this.state = "search";
-    this.idleThinkingSeconds = 0;
-    this.nextDetectionRollAt = Infinity;
+    this.idleSeconds = 0;
+    this.returning = false;
     this.onNotice?.(
       source === "wrong-answer"
         ? "Гидрофон: крупный хищник изменил курс. Покиньте район последней ошибки."
-        : "Гидрофон фиксирует приближение массивного живого объекта. Не оставайтесь на месте.",
+        : "Вы две минуты не двигались с места. Гидрофон фиксирует, что хищник свернул к вам.",
       "danger",
       5200,
     );
@@ -172,11 +204,20 @@ export class LeviathanController {
     if (!this.search && !this.strike) return;
     this.search = null;
     this.strike = null;
-    this.state = this.exterior ? "patrol" : "inactive";
+    this.beginReturnHome();
     if (notify && reason === "escape") {
-      this.onNotice?.("Сигнал хищника ослаб: вы покинули район поиска.", "success", 3200);
+      this.onNotice?.("Сигнал хищника ослаб: вы покинули район поиска, он уходит на свой маршрут.", "success", 3200);
     }
     this.syncTelemetry(performance.now(), true);
+  }
+
+  // Every hunt that ends without a kill hands the creature back to its patrol
+  // anchor, and the diver back a full grace period. Only a wrong answer or two
+  // fresh minutes of standing still may point it at the diver again.
+  beginReturnHome() {
+    this.idleSeconds = 0;
+    this.returning = this.exterior && this.positionInitialized;
+    this.state = this.exterior ? (this.returning ? "return" : "patrol") : "inactive";
   }
 
   beginStrike(now) {
@@ -190,8 +231,8 @@ export class LeviathanController {
   abortStrike(now) {
     if (!this.strike) return;
     this.strike = null;
-    this.state = this.exterior ? "patrol" : "inactive";
-    this.onNotice?.("Бросок сорвался: левиафан прошёл мимо и потерял вас.", "success", 3600);
+    this.beginReturnHome();
+    this.onNotice?.("Бросок сорвался: левиафан потерял вас и возвращается на свой маршрут.", "success", 3600);
     this.syncTelemetry(now, true);
   }
 
@@ -237,21 +278,18 @@ export class LeviathanController {
       return;
     }
 
-    const moved = this.lastThinkingSample.distanceTo(playerPosition);
-    this.lastThinkingSample.copy(playerPosition);
-    if (!thinking || moved > this.config.stationaryTolerance) {
-      this.idleThinkingSeconds = 0;
-      this.nextDetectionRollAt = now + this.config.detectionRollIntervalSeconds * 1000;
+    // Inaction is measured in the water, not in the quiz panel: reading a
+    // question and simply standing on the seabed are the same thing to a hunter.
+    const moved = this.lastActivitySample.distanceTo(playerPosition);
+    this.lastActivitySample.copy(playerPosition);
+    if (moved > this.config.stationaryTolerance) {
+      this.idleSeconds = 0;
       return;
     }
-    this.idleThinkingSeconds += elapsedSeconds;
-    if (!Number.isFinite(this.nextDetectionRollAt)) {
-      this.nextDetectionRollAt = now + this.config.detectionRollIntervalSeconds * 1000;
-    }
-    if (now < this.nextDetectionRollAt) return;
-    this.nextDetectionRollAt = now + this.config.detectionRollIntervalSeconds * 1000;
-    const chance = leviathanDetectionChance(this.idleThinkingSeconds);
-    if (this.random() < chance) this.startSearch(playerPosition, questionMode, now, "ambient-detection");
+    this.idleSeconds += elapsedSeconds;
+    if (!shouldLeviathanNoticeIdlePlayer(this.idleSeconds, this.config.idleGraceSeconds)) return;
+    const mode = thinking ? questionMode : "recognition";
+    this.startSearch(playerPosition, mode, now, "idle-player");
   }
 
   updateVisual(now, dt, playerPosition) {
@@ -277,6 +315,17 @@ export class LeviathanController {
         (this.search.deadlineAt - now) / 1000,
         this.config,
       );
+    } else if (this.returning) {
+      // The retreat is a real swim back to the anchor, not a teleport, so the
+      // diver can watch the threat leave before the route resumes.
+      TEMP_TARGET.copy(this.homePosition);
+      speed = this.config.returnSpeed;
+      if (hasLeviathanReachedHome(this.root.position, this.homePosition, this.config.homeArrivalDistance)) {
+        this.returning = false;
+        this.patrolIndex = this.homeIndex;
+        this.state = "patrol";
+        speed = this.config.patrolSpeed;
+      }
     } else {
       TEMP_TARGET.fromArray(this.config.patrolRoute[this.patrolIndex]);
       if (this.root.position.distanceTo(TEMP_TARGET) < 10) {
@@ -367,8 +416,13 @@ export class LeviathanController {
     setDataset("leviathanStrikeRemaining", this.strike
       ? Math.max(0, this.config.strikeTimeoutSeconds - (now - this.strike.startedAt) / 1000).toFixed(1)
       : "0.0");
-    setDataset("leviathanDetectionChance", leviathanDetectionChance(this.idleThinkingSeconds).toFixed(4));
-    setDataset("leviathanThinkingSeconds", this.idleThinkingSeconds.toFixed(1));
+    setDataset("leviathanIdleSeconds", this.idleSeconds.toFixed(1));
+    setDataset("leviathanIdleGraceSeconds", this.config.idleGraceSeconds);
+    setDataset(
+      "leviathanIdleProgress",
+      leviathanIdleProgress(this.idleSeconds, this.config.idleGraceSeconds).toFixed(3),
+    );
+    setDataset("leviathanHomeDistance", this.root.position.distanceTo(this.homePosition).toFixed(1));
     setDataset("leviathanThreat", this.threatLevel);
   }
 }

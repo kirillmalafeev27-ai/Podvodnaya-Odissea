@@ -1849,8 +1849,12 @@ export class UnderwaterGame {
     const cost = this.answerCost();
     if (cost) this.state.useOxygen(cost);
     this.state.recordAnswer(correct);
-    if (correct) this.questions.accept?.(question);
-    else {
+    if (correct) {
+      this.questions.accept?.(question);
+      // A correct answer restarts the two minutes of grace the diver has before
+      // standing still starts attracting the leviathan.
+      this.leviathan.notifyCorrectAnswer(this.player.position, performance.now());
+    } else {
       this.questions.release?.(question);
       this.leviathan.notifyWrongAnswer(this.player.position, this.activeQuestionMode, performance.now());
     }

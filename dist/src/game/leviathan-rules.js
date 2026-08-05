@@ -12,13 +12,16 @@ export function leviathanSearchDelaySeconds(mode, randomUnit = Math.random()) {
   return (config.minimumSearchSeconds + randomExtra) * multiplier;
 }
 
-export function leviathanDetectionChance(idleThinkingSeconds) {
-  const config = GAME_CONFIG.leviathan;
-  return clamp(
-    config.baseDetectionChance + Math.max(0, Number(idleThinkingSeconds) || 0) * config.detectionGrowthPerSecond,
-    config.baseDetectionChance,
-    config.maximumDetectionChance,
-  );
+// Attention is no longer a dice roll. The diver is safe for the whole grace
+// period and is noticed the moment it runs out, so "why is it coming for me?"
+// always has the same answer: you have not moved for two minutes.
+export function leviathanIdleProgress(idleSeconds, graceSeconds = GAME_CONFIG.leviathan.idleGraceSeconds) {
+  const grace = Math.max(0.001, Number(graceSeconds) || 0);
+  return clamp(Math.max(0, Number(idleSeconds) || 0) / grace, 0, 1);
+}
+
+export function shouldLeviathanNoticeIdlePlayer(idleSeconds, graceSeconds = GAME_CONFIG.leviathan.idleGraceSeconds) {
+  return leviathanIdleProgress(idleSeconds, graceSeconds) >= 1;
 }
 
 export function isInsideLeviathanSearchZone(playerPosition, center, radius = GAME_CONFIG.leviathan.searchRadius) {
@@ -41,6 +44,19 @@ export function hasLeviathanReachedPlayer(
   const dy = Number(playerPosition.y) - Number(leviathanPosition.y);
   const dz = Number(playerPosition.z) - Number(leviathanPosition.z);
   return Math.hypot(dx, dy, dz) <= contactDistance;
+}
+
+// A failed hunt is over only once the body is back on its own patrol anchor.
+export function hasLeviathanReachedHome(
+  leviathanPosition,
+  homePosition,
+  arrivalDistance = GAME_CONFIG.leviathan.homeArrivalDistance,
+) {
+  if (!leviathanPosition || !homePosition) return false;
+  const dx = Number(homePosition.x) - Number(leviathanPosition.x);
+  const dy = Number(homePosition.y) - Number(leviathanPosition.y);
+  const dz = Number(homePosition.z) - Number(leviathanPosition.z);
+  return Math.hypot(dx, dy, dz) <= arrivalDistance;
 }
 
 // While the hunt timer runs, the body has to cover the remaining gap in the

@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { GAME_CONFIG } from "../src/game/config.js";
 import {
+  hasLeviathanReachedHome,
   hasLeviathanReachedPlayer,
   isInsideLeviathanSearchZone,
   leviathanApproachSpeed,
-  leviathanDetectionChance,
+  leviathanIdleProgress,
   leviathanSearchDelaySeconds,
+  shouldLeviathanNoticeIdlePlayer,
 } from "../src/game/leviathan-rules.js";
 
 const controllerSource = await readFile(new URL("../src/game/leviathan.js", import.meta.url), "utf8");
@@ -18,13 +20,12 @@ assert.equal(leviathanSearchDelaySeconds("recognition", 1), 40, "recognition max
 assert.equal(leviathanSearchDelaySeconds("recall", 0), 50, "recall minimum must be doubled");
 assert.equal(leviathanSearchDelaySeconds("recall", 1), 80, "recall maximum must be doubled");
 
-assert.equal(leviathanDetectionChance(0), 0.10, "base detection chance must be 10%");
-assert.ok(Math.abs(leviathanDetectionChance(20) - 0.15) < 1e-9, "twenty idle seconds add five percentage points");
-assert.equal(
-  leviathanDetectionChance(10000),
-  GAME_CONFIG.leviathan.maximumDetectionChance,
-  "detection chance must be capped",
-);
+assert.equal(GAME_CONFIG.leviathan.idleGraceSeconds, 120, "standing still must be free for two full minutes");
+assert.equal(shouldLeviathanNoticeIdlePlayer(0), false, "a fresh dive may never start a hunt");
+assert.equal(shouldLeviathanNoticeIdlePlayer(119.9), false, "the diver is safe until the grace period expires");
+assert.equal(shouldLeviathanNoticeIdlePlayer(120), true, "two minutes of inaction must always be noticed");
+assert.equal(leviathanIdleProgress(60), 0.5, "idle progress reports the share of the grace period spent");
+assert.equal(leviathanIdleProgress(1e6), 1, "idle progress is capped at one");
 
 const center = { x: 5, y: 2, z: -3 };
 assert.equal(isInsideLeviathanSearchZone({ x: 55, y: 2, z: -3 }, center), true, "zone boundary is inclusive");
@@ -54,6 +55,15 @@ assert.equal(leviathanApproachSpeed(0, 10), GAME_CONFIG.leviathan.searchSpeed, "
 assert.equal(leviathanApproachSpeed(1e6, 10), GAME_CONFIG.leviathan.approachSpeedLimit, "approach speed is capped");
 assert.equal(leviathanApproachSpeed(400, 20), 20, "approach covers the remaining gap within the remaining time");
 
+const home = { x: 10, y: 4, z: -6 };
+const arrival = GAME_CONFIG.leviathan.homeArrivalDistance;
+assert.equal(hasLeviathanReachedHome({ x: 10, y: 4, z: -6 + arrival }, home), true, "arrival range is inclusive");
+assert.equal(
+  hasLeviathanReachedHome({ x: 10, y: 4, z: -6 + arrival + 0.01 }, home),
+  false,
+  "the retreat is not finished until the anchor is actually reached",
+);
+
 assert.match(controllerSource, /cancelSearch\("escape", true\)/u, "controller must cancel the hunt after escape");
 assert.match(controllerSource, /now >= this\.search\.deadlineAt\) this\.beginStrike\(now\)/u, "the deadline may only commit the lunge");
 assert.match(controllerSource, /hasLeviathanReachedPlayer\(this\.root\.position, playerPosition/u, "the kill must be gated on real contact");
@@ -73,12 +83,33 @@ assert.doesNotMatch(
   /this\.onKill\?\./u,
   "no other branch may report a leviathan death",
 );
-assert.match(controllerSource, /detectionRollIntervalSeconds/u, "ambient detection must be sampled on an interval");
+assert.match(
+  controllerSource,
+  /shouldLeviathanNoticeIdlePlayer\(this\.idleSeconds, this\.config\.idleGraceSeconds\)\) return;/u,
+  "the ambient hunt may only start once the grace period is fully spent",
+);
+assert.match(controllerSource, /startSearch\(playerPosition, mode, now, "idle-player"\)/u, "the only ambient trigger is a motionless diver");
+assert.doesNotMatch(controllerSource, /this\.random\(\) < /u, "ambient detection must be deterministic, not a dice roll");
 assert.match(controllerSource, /this\.state = enteringExterior \? "patrol" : "inactive"/u, "leviathan must patrol outside hunts");
-assert.match(controllerSource, /startSearch\(playerPosition, questionMode, now, "ambient-detection"\)/u, "ambient recall searches must use doubled recall timing");
+assert.equal(
+  (controllerSource.match(/this\.beginReturnHome\(\);/gu) ?? []).length,
+  2,
+  "both hunt endings — escape and a missed lunge — must return the creature home",
+);
+assert.match(controllerSource, /this\.resetToHome\(\);/u, "a fresh dive must put the creature back on its anchor");
+assert.match(
+  controllerSource,
+  /hasLeviathanReachedHome\(this\.root\.position, this\.homePosition/u,
+  "the retreat must end at the home anchor, not at an arbitrary patrol point",
+);
 assert.match(gameSource, /notifyWrongAnswer\(this\.player\.position, this\.activeQuestionMode/u, "wrong answers must activate the hunt with the current mode");
+assert.match(
+  gameSource,
+  /notifyCorrectAnswer\(this\.player\.position/u,
+  "a correct answer must restart the diver's grace period",
+);
 assert.match(gameSource, /onKill: \(cause\) => this\.die\(cause\)/u, "leviathan must use the existing death path");
 assert.match(gameSource, /this\.state\.registerDeath/u, "death path must retain corpse and carried-part recovery");
 assert.match(gameSource, /this\.updateLeviathan\(now, dt\)/u, "runtime must update the leviathan");
 
-console.log(`Leviathan behavior validation passed: patrol, 50 m escape zone, 25–40/50–80 s searches, capped idle detection, contact-only kill within ${contact} m, and death recovery integration.`);
+console.log(`Leviathan behavior validation passed: patrol, ${GAME_CONFIG.leviathan.idleGraceSeconds} s idle grace before any ambient hunt, return to the home anchor after every failed hunt, 50 m escape zone, 25–40/50–80 s searches, contact-only kill within ${contact} m, and death recovery integration.`);

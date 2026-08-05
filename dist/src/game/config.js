@@ -58,13 +58,17 @@ export const GAME_CONFIG = Object.freeze({
     randomSearchMinSeconds: 5,
     randomSearchMaxSeconds: 20,
     recallTimeMultiplier: 2,
-    baseDetectionChance: 0.10,
-    detectionGrowthPerSecond: 0.0025,
-    maximumDetectionChance: 0.65,
-    detectionRollIntervalSeconds: 10,
+    // Standing still is the only ambient trigger, and it is deterministic: the
+    // diver gets two full minutes of grace, counted from the start of the dive
+    // or from the last correct answer, before the creature turns towards them.
+    idleGraceSeconds: 120,
     stationaryTolerance: 0.45,
     patrolSpeed: 5.4,
     searchSpeed: 9.2,
+    // A hunt that ends without a kill sends the body back to the patrol anchor
+    // it started from, briskly enough that the diver sees it leave the area.
+    returnSpeed: 9.2,
+    homeArrivalDistance: 12,
     // The hunt timer only decides when the creature commits to the lunge. The
     // kill itself needs a physical approach, so the search cruise is allowed to
     // accelerate up to this ceiling when the body still has ground to cover.
