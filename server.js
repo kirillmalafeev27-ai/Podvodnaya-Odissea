@@ -14,6 +14,23 @@ const GENERATION_PATHS = new Set(["/api/questions/generate", "/api/generate-ques
 const STATUS_PATHS = new Set(["/api/questions/status", "/api/quiz/status"]);
 const RECALL_PATH = "/api/check-recall-answer";
 const HEALTH_PATH = "/healthz";
+// Публичные домены платформ, которые выдаются автоматически и меняются при пересоздании сервиса.
+const PLATFORM_HOST_SUFFIXES = [".onrender.com", ".code.run", ".northflank.app"];
+// Внутренние DNS-суффиксы контейнерных сетей: по ним ходят health-проверки платформы.
+const INTERNAL_HOST_SUFFIXES = [".svc.cluster.local", ".cluster.local", ".internal", ".local"];
+// Признаки управляемого окружения: там сервер обязан слушать 0.0.0.0, иначе снаружи будет отказ соединения.
+const MANAGED_ENVIRONMENT_KEYS = [
+  "PORT",
+  "RENDER",
+  "NORTHFLANK",
+  "NF_INSTANCE_ID",
+  "NF_SERVICE_ID",
+  "NF_PROJECT_ID",
+  "KUBERNETES_SERVICE_HOST",
+  "DYNO",
+  "FLY_APP_NAME",
+  "RAILWAY_ENVIRONMENT",
+];
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -145,22 +162,68 @@ function normalizedHostname(value) {
   }
 }
 
-function allowedHostnamesFromEnvironment(environment = process.env) {
-  const allowed = new Set(["localhost", "127.0.0.1", "[::1]"]);
+function isPrivateAddress(hostname) {
+  const literal = hostname.startsWith("[") && hostname.endsWith("]")
+    ? hostname.slice(1, -1)
+    : hostname;
+  if (literal.includes(":")) {
+    const lowered = literal.toLowerCase();
+    return lowered === "::1" || lowered.startsWith("fc") || lowered.startsWith("fd");
+  }
+  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(literal);
+  if (!octets) return false;
+  const [first, second] = octets.slice(1).map(Number);
+  if (octets.slice(1).some((value) => Number(value) > 255)) return false;
+  if (first === 10 || first === 127) return true;
+  if (first === 192 && second === 168) return true;
+  if (first === 169 && second === 254) return true;
+  return first === 172 && second >= 16 && second <= 31;
+}
+
+// Адреса, которые не могут быть публичным доменом: имя сервиса внутри кластера,
+// приватный IP пода или внутренний DNS-суффикс. Через них платформа делает health-проверки.
+function isInternalHostname(hostname) {
+  if (!hostname) return false;
+  if (!hostname.includes(".") && !hostname.includes(":")) return true;
+  if (isPrivateAddress(hostname)) return true;
+  return INTERNAL_HOST_SUFFIXES.some((suffix) => hostname.endsWith(suffix));
+}
+
+export function hostPolicyFromEnvironment(environment = process.env) {
+  const hostnames = new Set(["localhost", "127.0.0.1", "[::1]"]);
+  const suffixes = new Set(PLATFORM_HOST_SUFFIXES);
+  let allowAny = false;
   const candidates = [
     environment.RENDER_EXTERNAL_HOSTNAME,
+    environment.NORTHFLANK_EXTERNAL_HOSTNAME,
+    environment.APP_PUBLIC_HOSTNAME,
     ...(String(environment.APP_ALLOWED_HOSTS || "").split(",")),
   ];
   for (const candidate of candidates) {
-    const hostname = normalizedHostname(candidate);
-    if (hostname) allowed.add(hostname);
+    const raw = String(candidate || "").trim();
+    if (!raw) continue;
+    if (raw === "*") {
+      allowAny = true;
+      continue;
+    }
+    if (raw.startsWith("*.")) {
+      const suffix = normalizedHostname(raw.slice(2));
+      if (suffix) suffixes.add(`.${suffix}`);
+      continue;
+    }
+    const hostname = normalizedHostname(raw);
+    if (hostname) hostnames.add(hostname);
   }
-  return allowed;
+  return { hostnames, suffixes: [...suffixes], allowAny };
 }
 
-function requestHostIsAllowed(request, allowedHostnames) {
+function requestHostIsAllowed(request, policy) {
+  if (policy.allowAny) return true;
   const hostname = normalizedHostname(request.headers.host);
-  return Boolean(hostname && allowedHostnames.has(hostname));
+  if (!hostname) return false;
+  if (policy.hostnames.has(hostname)) return true;
+  if (isInternalHostname(hostname)) return true;
+  return policy.suffixes.some((suffix) => hostname.length > suffix.length && hostname.endsWith(suffix));
 }
 
 function sendHealth(response, method) {
@@ -286,7 +349,7 @@ export function createApplicationServer({
   const root = resolve(servingRoot);
   const acceptGeneration = createRateLimiter();
   const acceptEvaluation = createRateLimiter({ maximum: 60 });
-  const allowedHostnames = allowedHostnamesFromEnvironment(environment);
+  const hostPolicy = hostPolicyFromEnvironment(environment);
 
   const applicationServer = createServer(async (request, response) => {
     let pathname = "/";
@@ -297,7 +360,7 @@ export function createApplicationServer({
       return;
     }
 
-    if (!requestHostIsAllowed(request, allowedHostnames)) {
+    if (!requestHostIsAllowed(request, hostPolicy)) {
       if (pathname.startsWith("/api/")) sendJson(response, 403, { questions: [] });
       else {
         response.writeHead(403, { ...commonHeaders(), "Content-Type": "text/plain; charset=utf-8" });
@@ -361,16 +424,30 @@ function argumentValue(args, name, fallback) {
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 }
 
+export function environmentIsManaged(environment = process.env) {
+  if (String(environment.NODE_ENV || "").toLowerCase() === "production") return true;
+  return MANAGED_ENVIRONMENT_KEYS.some((key) => String(environment[key] || "").trim() !== "");
+}
+
+// Render, Northflank и любой контейнер проксируют трафик снаружи, поэтому там нужен 0.0.0.0.
+// Локальный запуск остаётся на 127.0.0.1, пока явно не передан --host или HOST.
+export function resolveListenHost(args = [], environment = process.env) {
+  const explicit = argumentValue(args, "--host", environment.HOST);
+  if (explicit) return String(explicit);
+  return environmentIsManaged(environment) ? "0.0.0.0" : "127.0.0.1";
+}
+
 const isMainModule = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 if (isMainModule) {
   const args = process.argv.slice(2);
   const servingRoot = resolve(projectRoot, argumentValue(args, "--root", "."));
   const port = Number(argumentValue(args, "--port", process.env.PORT || 5173));
-  const defaultHost = process.env.RENDER === "true" ? "0.0.0.0" : "127.0.0.1";
-  const host = argumentValue(args, "--host", process.env.HOST || defaultHost);
+  const host = resolveListenHost(args, process.env);
+  const browserHost = host === "0.0.0.0" || host === "::" ? "localhost" : host;
   const server = createApplicationServer({ servingRoot });
   server.listen(port, host, () => {
-    console.log(`Подводная Одиссея: http://${host}:${port}`);
+    console.log(`Подводная Одиссея: http://${browserHost}:${port}`);
+    console.log(`Слушаем интерфейс: ${host}:${port}`);
     console.log(`Статические файлы: ${servingRoot}`);
   });
 }
