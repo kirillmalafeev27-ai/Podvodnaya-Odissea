@@ -1852,12 +1852,12 @@ export class UnderwaterGame {
     if (correct) {
       this.questions.accept?.(question);
       // A correct answer restarts the two minutes of grace the diver has before
-      // standing still starts attracting the leviathan, and holds off a hunt
-      // that is already running so the granted metres can be used to escape.
-      this.leviathan.notifyCorrectAnswer(this.player.position, this.activeQuestionMode, performance.now());
+      // standing still attracts the leviathan. Escaping an ongoing hunt is done
+      // with the metres it grants, not by the answer itself.
+      this.leviathan.notifyCorrectAnswer(this.player.position, performance.now());
     } else {
       this.questions.release?.(question);
-      this.leviathan.notifyWrongAnswer(this.player.position, this.activeQuestionMode, performance.now());
+      this.leviathan.notifyWrongAnswer(this.player.position, performance.now());
     }
     this.updateHud();
     return this.state.data.oxygen <= 0;
@@ -2499,8 +2499,6 @@ export class UnderwaterGame {
       now,
       dt,
       playerPosition: this.player.position,
-      thinking: Boolean(this.activeQuestion || this.quizLocked),
-      questionMode: this.activeQuestionMode,
       paused: this.loading || this.dead || this.isEditorActive(),
     });
   }

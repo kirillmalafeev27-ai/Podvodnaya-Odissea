@@ -4,17 +4,16 @@ function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value));
 }
 
-export function leviathanSearchDelaySeconds(mode, randomUnit = Math.random()) {
-  const config = GAME_CONFIG.leviathan;
-  const randomExtra = config.randomSearchMinSeconds
-    + (config.randomSearchMaxSeconds - config.randomSearchMinSeconds) * clamp(Number(randomUnit) || 0, 0, 1);
-  const multiplier = mode === "recall" ? config.recallTimeMultiplier : 1;
-  return (config.minimumSearchSeconds + randomExtra) * multiplier;
+function distanceBetween(a, b) {
+  const dx = Number(b.x) - Number(a.x);
+  const dy = Number(b.y) - Number(a.y);
+  const dz = Number(b.z) - Number(a.z);
+  return Math.hypot(dx, dy, dz);
 }
 
-// Attention is no longer a dice roll. The diver is safe for the whole grace
-// period and is noticed the moment it runs out, so "why is it coming for me?"
-// always has the same answer: you have not moved for two minutes.
+// Attention is not a dice roll. The diver is safe for the whole grace period
+// and is noticed the moment it runs out, so "why is it coming for me?" always
+// has the same answer: you have not moved for two minutes.
 export function leviathanIdleProgress(idleSeconds, graceSeconds = GAME_CONFIG.leviathan.idleGraceSeconds) {
   const grace = Math.max(0.001, Number(graceSeconds) || 0);
   return clamp(Math.max(0, Number(idleSeconds) || 0) / grace, 0, 1);
@@ -24,46 +23,49 @@ export function shouldLeviathanNoticeIdlePlayer(idleSeconds, graceSeconds = GAME
   return leviathanIdleProgress(idleSeconds, graceSeconds) >= 1;
 }
 
-export function isInsideLeviathanSearchZone(playerPosition, center, radius = GAME_CONFIG.leviathan.searchRadius) {
-  if (!playerPosition || !center) return false;
-  const dx = Number(playerPosition.x) - Number(center.x);
-  const dy = Number(playerPosition.y) - Number(center.y);
-  const dz = Number(playerPosition.z) - Number(center.z);
-  return Math.hypot(dx, dy, dz) <= radius;
+// The hunt is pure geometry: a zone anchored on the mistake, a body that has to
+// swim there, and a diver who is free to leave. Nothing here runs on a timer.
+export function isInsideLeviathanSearchZone(position, center, radius = GAME_CONFIG.leviathan.searchRadius) {
+  if (!position || !center) return false;
+  return distanceBetween(position, center) <= radius;
 }
 
-// The hunt timer is a warning, not the weapon. The creature may only kill once
-// its body actually reaches the diver, so every death has a visible cause.
+// Sight has to be earned: the creature only picks the diver out once its own
+// body is inside the zone it was sent to, and the diver is still in there.
+export function hasLeviathanFoundPlayer(
+  leviathanPosition,
+  playerPosition,
+  center,
+  radius = GAME_CONFIG.leviathan.searchRadius,
+) {
+  return isInsideLeviathanSearchZone(leviathanPosition, center, radius)
+    && isInsideLeviathanSearchZone(playerPosition, center, radius);
+}
+
+// The creature may only kill once its body actually reaches the diver, so every
+// death has a visible cause.
 export function hasLeviathanReachedPlayer(
   leviathanPosition,
   playerPosition,
   contactDistance = GAME_CONFIG.leviathan.contactDistance,
 ) {
   if (!leviathanPosition || !playerPosition) return false;
-  const dx = Number(playerPosition.x) - Number(leviathanPosition.x);
-  const dy = Number(playerPosition.y) - Number(leviathanPosition.y);
-  const dz = Number(playerPosition.z) - Number(leviathanPosition.z);
-  return Math.hypot(dx, dy, dz) <= contactDistance;
+  return distanceBetween(leviathanPosition, playerPosition) <= contactDistance;
 }
 
-// A failed hunt is over only once the body is back on its own patrol anchor.
+// A hunt that ends without a kill is over only once the body is back on its own
+// patrol anchor.
 export function hasLeviathanReachedHome(
   leviathanPosition,
   homePosition,
   arrivalDistance = GAME_CONFIG.leviathan.homeArrivalDistance,
 ) {
   if (!leviathanPosition || !homePosition) return false;
-  const dx = Number(homePosition.x) - Number(leviathanPosition.x);
-  const dy = Number(homePosition.y) - Number(leviathanPosition.y);
-  const dz = Number(homePosition.z) - Number(leviathanPosition.z);
-  return Math.hypot(dx, dy, dz) <= arrivalDistance;
+  return distanceBetween(leviathanPosition, homePosition) <= arrivalDistance;
 }
 
-// While the hunt timer runs, the body has to cover the remaining gap in the
-// remaining time; otherwise the deadline would expire with the creature still
-// on the other side of the map.
-export function leviathanApproachSpeed(distanceToTarget, secondsRemaining, config = GAME_CONFIG.leviathan) {
-  const distance = Math.max(0, Number(distanceToTarget) || 0);
-  const seconds = Math.max(0.25, Number(secondsRemaining) || 0);
-  return clamp(distance / seconds, config.searchSpeed, config.approachSpeedLimit);
+// There is exactly one speed, and it is the same whether the creature is
+// patrolling, hunting or going home. A diver in motion can always outswim it.
+export function leviathanSpeed(config = GAME_CONFIG.leviathan) {
+  return config.cruiseSpeed;
 }

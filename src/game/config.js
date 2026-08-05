@@ -53,38 +53,24 @@ export const GAME_CONFIG = Object.freeze({
   },
   leviathan: {
     asset: "./levels/leviathan.glb",
+    // A mistake anchors a search zone of this radius on the spot where it was
+    // made. Leaving the zone is the one and only way a hunt ends.
     searchRadius: 50,
-    minimumSearchSeconds: 20,
-    randomSearchMinSeconds: 5,
-    randomSearchMaxSeconds: 20,
-    recallTimeMultiplier: 2,
     // Standing still is the only ambient trigger, and it is deterministic: the
     // diver gets two full minutes of grace, counted from the start of the dive
     // or from the last correct answer, before the creature turns towards them.
     idleGraceSeconds: 120,
     stationaryTolerance: 0.45,
-    patrolSpeed: 5.4,
-    searchSpeed: 9.2,
-    // A hunt that ends without a kill sends the body back to the patrol anchor
-    // it started from, briskly enough that the diver sees it leave the area.
-    returnSpeed: 9.2,
+    // One speed for everything the creature ever does: patrolling, crossing the
+    // map towards a mistake, closing on the diver and going home. There is no
+    // lunge and no acceleration, so a diver who is moving (movement.swimSpeed =
+    // 12) is always faster than the thing chasing them. Being hunted costs time
+    // and oxygen; it is not a death sentence.
+    cruiseSpeed: 5.4,
     homeArrivalDistance: 12,
-    // The hunt timer only decides when the creature commits to the lunge. The
-    // kill itself needs a physical approach, so the search cruise is allowed to
-    // accelerate up to this ceiling when the body still has ground to cover.
-    approachSpeedLimit: 34,
-    // Faster than the diver (movement.swimSpeed = 12), so a committed lunge
-    // always closes instead of trailing the player forever.
-    strikeSpeed: 26,
-    // The stalking orbit is not allowed any closer than this. The last stretch
-    // belongs to the lunge alone, so the diver sees the charge that kills them.
-    standoffDistance: 26,
     // Half of displayLength is 19, so at 13 m from the root the head has already
     // swallowed the camera. Death may only be reported inside this distance.
     contactDistance: 13,
-    // Safety valve: if the lunge somehow cannot land (teleport, blocked path),
-    // the hunt is dropped instead of killing the player from a distance.
-    strikeTimeoutSeconds: 14,
     displayLength: 38,
     nearDistance: 78,
     imminentDistance: 42,
