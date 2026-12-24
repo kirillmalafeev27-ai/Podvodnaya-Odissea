@@ -2,7 +2,8 @@ const SETTINGS_KEY = "atemzug.learning.v3";
 const REQUEST_ENDPOINT = "/api/questions/generate";
 const DEFAULT_BATCH_SIZE = 8;
 const DEFAULT_LOW_WATER_MARK = 3;
-const REQUEST_TIMEOUT_MS = 45000;
+// Сервер ждёт модель до 90 с; оборвать раньше — выбросить уже оплаченный пакет.
+const REQUEST_TIMEOUT_MS = 100000;
 const RECENT_LIMIT = 80;
 
 export const LANGUAGE_LEVELS = Object.freeze(["A1", "A2", "B1", "B2"]);
