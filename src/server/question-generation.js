@@ -351,6 +351,49 @@ function buildMessages(spec, extraExclude = []) {
   ];
 }
 
+// API отказал HTTP-статусом: запрос не принят и не тарифицируется — можно пробовать следующую модель.
+class UpstreamRefusal extends Error {
+  constructor(status, detail) {
+    super(`upstream_${status}${detail ? `: ${detail}` : ""}`);
+    this.status = status;
+  }
+}
+
+function reasoningEffortSetting(value) {
+  const effort = String(value ?? "low").trim().toLowerCase();
+  return effort && effort !== "off" ? effort : null;
+}
+
+// Предохранитель: после AI_MAX_FAILURES платных неудач подряд (таймаут, обрыв, пустой или
+// нечитаемый ответ) сервис не обращается к модели AI_PAUSE_MS, каждая следующая пауза вдвое
+// дольше (до 6 ч). Игра в это время берёт встроенные вопросы, а запросы ничего не стоят.
+function createPaidFailureGuard(env, now, label) {
+  const maxFailures = boundedInteger(env.AI_MAX_FAILURES, 3, 1, 100);
+  const pauseMs = boundedInteger(env.AI_PAUSE_MS, 10 * 60_000, 0, 24 * 60 * 60_000);
+  const state = { failures: 0, pauses: 0, pausedUntil: 0 };
+  return {
+    paused: () => state.pausedUntil > now(),
+    failure(reason) {
+      state.failures += 1;
+      if (state.failures < maxFailures) return;
+      state.failures = 0;
+      state.pauses += 1;
+      const ms = Math.min(pauseMs * 2 ** (state.pauses - 1), 6 * 60 * 60_000);
+      state.pausedUntil = now() + ms;
+      console.warn(`[${label}] ${maxFailures} paid failures in a row (last: ${reason}) — AI paused for ${Math.round(ms / 60_000)} min`);
+    },
+    success() {
+      state.failures = 0;
+      state.pauses = 0;
+    },
+  };
+}
+
+function answerSnippet(text, max = 600) {
+  const flat = String(text ?? "").replace(/\s+/gu, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
 function selectConfiguration(env) {
   const tunnelKey = compactText(
     env.AITUNNEL_API_KEY ?? env.AI_TUNNEL_API_KEY ?? env.AITUNNEL_TOKEN,
@@ -360,8 +403,8 @@ function selectConfiguration(env) {
   const useTunnel = Boolean(tunnelKey);
   const key = useTunnel ? tunnelKey : openAiKey;
   const sourceModels = useTunnel
-    ? env.AI_MODELS ?? env.AITUNNEL_MODELS ?? env.AI_MODEL ?? env.AITUNNEL_MODEL ?? "gpt-5.4"
-    : env.AI_MODELS ?? env.OPENAI_MODELS ?? env.AI_MODEL ?? env.OPENAI_MODEL ?? "gpt-5.4";
+    ? env.AI_MODELS ?? env.AITUNNEL_MODELS ?? env.AI_MODEL ?? env.AITUNNEL_MODEL ?? "gpt-6-luna"
+    : env.AI_MODELS ?? env.OPENAI_MODELS ?? env.AI_MODEL ?? env.OPENAI_MODEL ?? "gpt-6-luna";
   const models = String(sourceModels)
     .split(",")
     .map((model) => compactText(model, 100))
@@ -390,8 +433,10 @@ function selectConfiguration(env) {
     key,
     models,
     baseUrl,
-    timeoutMs: boundedInteger(env.QUESTION_GENERATION_TIMEOUT_MS ?? env.AI_TIMEOUT_MS, 45_000, 3_000, 120_000),
-    attemptsPerModel: boundedInteger(env.QUESTION_GENERATION_ATTEMPTS_PER_MODEL, 2, 1, 2),
+    // 45 с мало для пакета: оборванный по таймауту вызов всё равно оплачен.
+    timeoutMs: boundedInteger(env.QUESTION_GENERATION_TIMEOUT_MS ?? env.AI_TIMEOUT_MS, 90_000, 3_000, 150_000),
+    // Глубина рассуждения gpt-5/gpt-6; "off" — не передавать.
+    reasoningEffort: reasoningEffortSetting(env.AI_REASONING_EFFORT),
     cacheTtlMs: boundedInteger(env.QUESTION_CACHE_TTL_MS, 30 * 60_000, 10_000, 24 * 60 * 60_000),
     cacheLimit: boundedInteger(env.QUESTION_CACHE_LIMIT, 96, 8, 512),
     concurrency: boundedInteger(env.QUESTION_GENERATION_CONCURRENCY, 4, 1, 12),
@@ -466,6 +511,7 @@ export function createQuestionGenerationService({
   const pending = new Map();
   const failureUntil = new Map();
   let activeRequests = 0;
+  const guard = createPaidFailureGuard(env, now, "questions");
 
   const ready = Boolean(
     configuration.key
@@ -497,59 +543,95 @@ export function createQuestionGenerationService({
     }
   }
 
+  // Рассуждающие модели (gpt-5/gpt-6) без reasoning_effort рассуждают до предела токенов,
+  // отвечают пустым текстом и всё равно стоят денег. На 400 из-за незнакомого поля (бесплатный
+  // отказ) та же модель повторяется без него.
   async function requestText(model, spec, extraExclude, timeoutMs) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetchImpl(`${configuration.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${configuration.key}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: Math.max(1600, Math.min(8000, spec.count * 520)),
-          temperature: 0.8,
-          messages: buildMessages(spec, extraExclude),
-        }),
-        signal: controller.signal,
-      });
+    const deadline = Date.now() + timeoutMs;
+    let tokenField = "max_tokens";
+    let effort = configuration.reasoningEffort;
+    let temperature = 0.8;
+    for (;;) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), Math.max(250, deadline - Date.now()));
+      try {
+        const response = await fetchImpl(`${configuration.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${configuration.key}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            [tokenField]: Math.max(1600, Math.min(8000, spec.count * 520)),
+            ...(temperature === null ? {} : { temperature }),
+            ...(effort ? { reasoning_effort: effort } : {}),
+            messages: buildMessages(spec, extraExclude),
+          }),
+          signal: controller.signal,
+        });
 
-      const bodyText = await readBoundedText(response);
-      if (!response.ok) throw new Error(`upstream_${response.status}`);
-      const payload = JSON.parse(bodyText);
-      const content = responseContent(payload);
-      if (!content) throw new Error("empty_response");
-      return content;
-    } finally {
-      clearTimeout(timeout);
+        const bodyText = await readBoundedText(response);
+        if (!response.ok) {
+          if (response.status === 400 && tokenField === "max_tokens" && /max_completion_tokens/u.test(bodyText)) {
+            tokenField = "max_completion_tokens";
+            continue;
+          }
+          if (response.status === 400 && effort && /reasoning/iu.test(bodyText)) {
+            effort = null;
+            continue;
+          }
+          if (response.status === 400 && temperature !== null && /temperature/iu.test(bodyText)) {
+            temperature = null;
+            continue;
+          }
+          throw new UpstreamRefusal(response.status, bodyText.slice(0, 200));
+        }
+        const payload = JSON.parse(bodyText);
+        const content = responseContent(payload);
+        if (!content) throw new Error(`empty_response (finish_reason: ${payload?.choices?.[0]?.finish_reason ?? "?"})`);
+        return content;
+      } finally {
+        clearTimeout(timeout);
+      }
     }
   }
 
+  // Следующая модель — только после мгновенного HTTP-отказа. Если модель приняла запрос, AI Tunnel
+  // берёт деньги за всё сгенерированное, даже когда ответа не дождались, поэтому таймаут, обрыв,
+  // пустой или нечитаемый ответ останавливают перебор. Неполный пакет тоже оплачен: он отдаётся
+  // игре, а не выбрасывается ради ещё одного вызова (раньше — до 10 платных попыток на запрос).
   async function generateFresh(spec) {
-    const collected = [];
-    const seen = new Set();
+    if (guard.paused()) return [];
     const deadline = Date.now() + configuration.timeoutMs;
     for (const model of configuration.models) {
-      for (let attempt = 0; attempt < configuration.attemptsPerModel; attempt += 1) {
-        const remainingTime = deadline - Date.now();
-        if (remainingTime < 250) return [];
-        try {
-          const extraExclude = collected.map((question) => question.prompt);
-          const text = await requestText(model, spec, extraExclude, remainingTime);
-          const parsed = parseQuestionResponse(text, { ...spec, exclude: [...spec.exclude, ...extraExclude] });
-          for (const question of parsed) {
-            const identity = questionIdentity(question);
-            if (seen.has(identity)) continue;
-            seen.add(identity);
-            collected.push(question);
-          }
-          if (collected.length >= spec.count) return collected.slice(0, spec.count);
-        } catch {
-          // Another configured model/attempt may still return a complete valid pool.
-        }
+      const remainingTime = deadline - Date.now();
+      if (remainingTime < 250) return [];
+      let text;
+      try {
+        text = await requestText(model, spec, [], remainingTime);
+      } catch (error) {
+        if (error instanceof UpstreamRefusal) continue;
+        const reason = error?.name === "AbortError" ? `no answer within ${Math.round(remainingTime / 1000)} s` : error?.message || String(error);
+        console.warn(`[questions] ${model}: ${reason} — stop, the call is already billed`);
+        guard.failure(`${model}: ${reason}`);
+        return [];
       }
+      const collected = [];
+      const seen = new Set();
+      for (const question of parseQuestionResponse(text, spec)) {
+        const identity = questionIdentity(question);
+        if (seen.has(identity)) continue;
+        seen.add(identity);
+        collected.push(question);
+      }
+      if (collected.length) {
+        guard.success();
+        return collected.slice(0, spec.count);
+      }
+      console.warn(`[questions] ${model}: unreadable answer: ${answerSnippet(text)}`);
+      guard.failure(`${model}: unreadable answer`);
+      return [];
     }
     return [];
   }
@@ -570,7 +652,7 @@ export function createQuestionGenerationService({
     activeRequests += 1;
     const task = generateFresh(spec)
       .then((questions) => {
-        if (questions.length === spec.count) {
+        if (questions.length) {
           putCached(key, questions);
           failureUntil.delete(key);
           return questions;
