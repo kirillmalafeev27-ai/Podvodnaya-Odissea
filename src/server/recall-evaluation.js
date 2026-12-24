@@ -1,4 +1,4 @@
-const DEFAULT_MODEL = "gpt-5.4";
+const DEFAULT_MODEL = "gpt-6-luna";
 const DEFAULT_TIMEOUT_MS = 45_000;
 
 function compactText(value, maximumLength) {
@@ -102,6 +102,10 @@ function selectConfiguration(environment) {
       3_000,
       120_000,
     ),
+    reasoningEffort: (() => {
+      const effort = String(environment.AI_REASONING_EFFORT ?? "low").trim().toLowerCase();
+      return effort && effort !== "off" ? effort : null;
+    })(),
   };
 }
 
@@ -155,11 +159,36 @@ function buildEvaluationPrompt(payload) {
   ].join("\n");
 }
 
+// Предохранитель: после AI_MAX_FAILURES платных неудач подряд проверка моделью выключается на
+// AI_PAUSE_MS (каждая следующая пауза вдвое дольше, до 6 ч); ответы сверяются строго.
+function createPaidFailureGuard(environment) {
+  const maxFailures = Math.max(1, Number(environment.AI_MAX_FAILURES) || 3);
+  const pauseMs = Math.max(0, Number(environment.AI_PAUSE_MS ?? 10 * 60_000) || 0);
+  const state = { failures: 0, pauses: 0, pausedUntil: 0 };
+  return {
+    paused: () => state.pausedUntil > Date.now(),
+    failure(reason) {
+      state.failures += 1;
+      if (state.failures < maxFailures) return;
+      state.failures = 0;
+      state.pauses += 1;
+      const ms = Math.min(pauseMs * 2 ** (state.pauses - 1), 6 * 60 * 60_000);
+      state.pausedUntil = Date.now() + ms;
+      console.warn(`[recall] ${maxFailures} paid failures in a row (last: ${reason}) — AI check paused for ${Math.round(ms / 60_000)} min`);
+    },
+    success() {
+      state.failures = 0;
+      state.pauses = 0;
+    },
+  };
+}
+
 export function createRecallEvaluationService({
   environment = process.env,
   request = globalThis.fetch,
 } = {}) {
   const configuration = selectConfiguration(environment);
+  const guard = createPaidFailureGuard(environment);
 
   return {
     status() {
@@ -179,28 +208,56 @@ export function createRecallEvaluationService({
         return exact;
       }
 
+      // Следующая модель — только после мгновенного HTTP-отказа (он бесплатен). Таймаут, обрыв или
+      // нечитаемый ответ уже оплачены: дальше ответ проверяется строгим сравнением.
+      if (guard.paused()) return exact;
       const prompt = buildEvaluationPrompt(payload);
       for (const model of configuration.models) {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), configuration.timeoutMs);
-        try {
-          const response = await request(`${configuration.baseUrl}/chat/completions`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${configuration.key}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model,
-              max_tokens: 700,
-              messages: [{ role: "user", content: prompt }],
-            }),
-            signal: controller.signal,
-          });
-          if (!response.ok) continue;
-          const body = await response.json().catch(() => null);
+        let effort = configuration.reasoningEffort;
+        for (;;) {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), configuration.timeoutMs);
+          let response;
+          let bodyText = "";
+          let body = null;
+          try {
+            response = await request(`${configuration.baseUrl}/chat/completions`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${configuration.key}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                model,
+                // Рассуждение (даже low) тратит часть лимита: при малом лимите ответ приходил пустым.
+                max_tokens: 1200,
+                ...(effort ? { reasoning_effort: effort } : {}),
+                messages: [{ role: "user", content: prompt }],
+              }),
+              signal: controller.signal,
+            });
+            if (response.ok) body = await response.json().catch(() => null);
+            else bodyText = await response.text().catch(() => "");
+          } catch (error) {
+            guard.failure(`${model}: ${error?.name === "AbortError" ? "timeout" : error?.message || error}`);
+            return exact;
+          } finally {
+            clearTimeout(timeout);
+          }
+          if (!response.ok) {
+            if (response.status === 400 && effort && /reasoning/iu.test(bodyText)) {
+              effort = null;
+              continue;
+            }
+            break;
+          }
           const parsed = jsonFromText(responseContent(body));
-          if (typeof parsed?.correct !== "boolean") continue;
+          if (typeof parsed?.correct !== "boolean") {
+            console.warn(`[recall] ${model}: unreadable answer: ${compactText(responseContent(body), 300)}`);
+            guard.failure(`${model}: unreadable answer`);
+            return exact;
+          }
+          guard.success();
           return {
             correct: parsed.correct,
             explanation: compactText(parsed.explanation, 500)
@@ -208,10 +265,6 @@ export function createRecallEvaluationService({
             correctAnswer: compactText(parsed.correctAnswer, 600) || payload.expectedAnswer,
             evaluator: "semantic",
           };
-        } catch {
-          // Try the next configured model, then fall back to strict comparison.
-        } finally {
-          clearTimeout(timeout);
         }
       }
       return exact;
